@@ -1,5 +1,11 @@
 # 更新记录
 
+## 0.2.25 · 2026-11-30
+
+- 新增右侧栏按 session 的页签记忆。收起侧栏不会清除页签，关闭最后一个页签并收起侧栏后再次展开时，会恢复仍可用的资源或页面。
+- 侧栏恢复只作用于当前 session，并限制在仍注册的页签类型内，避免切换会话时串页或恢复失效插件。
+- 统一发布版本的内部 ESM 缓存标记，确保运行中的 DSH 热更新不会复用旧版本模块。
+
 ## 0.2.24 · 2026-11-27
 
 - 修复在 DSH 插件页（如 `desktop-wsl`）在线更新已运行中的插件时，由于插件目录为无版本号目录且共享模块已由旧版 ESM 缓存，导致新增导出 `hostAnchors` 的入口（`approval-info.mjs`、`ask-nonblocking.mjs` 等）抛出 `SyntaxError: The requested module './host-modules.mjs' does not provide an export named 'hostAnchors'` 的问题：

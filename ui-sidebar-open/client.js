@@ -4,6 +4,8 @@ window.__ModuleLoader__.load({
     const exports = {}
     const TOOL_NAME = 'open_sidebar'
     const STORAGE_KEY = 'dsh.tune.sidebar-open.handled.v1'
+    const MEMORY_KEY = 'dsh.tune.sidebar-open.memory.v1'
+    const MAX_MEMORY_TABS = 32
     const MAX_HANDLED = 500
     const NOT_MOUNTED = 'sidebarRight: no session surface is mounted'
     const NO_TYPE = 'sidebarRight: no registered tab type'
@@ -26,6 +28,28 @@ window.__ModuleLoader__.load({
     const saveHandled = (list) => {
       try {
         if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(-MAX_HANDLED)))
+      } catch {}
+    }
+
+    const loadMemory = () => {
+      try {
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(MEMORY_KEY) : null
+        const parsed = raw ? JSON.parse(raw) : {}
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+        const memory = {}
+        for (const [sessionId, values] of Object.entries(parsed)) {
+          if (!Array.isArray(values)) continue
+          const valid = values.filter((value) => value && typeof value === 'object'
+            && typeof value.kind === 'string' && value.kind.length > 0
+            && typeof value.contentId === 'string' && value.contentId.length > 0)
+          if (valid.length > 0) memory[sessionId] = valid.slice(-MAX_MEMORY_TABS)
+        }
+        return memory
+      } catch { return {} }
+    }
+    const saveMemory = (memory) => {
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(MEMORY_KEY, JSON.stringify(memory))
       } catch {}
     }
 
@@ -152,6 +176,9 @@ window.__ModuleLoader__.load({
       const pendingBySession = new Map()
       const attached = new Map()
       const retryTimers = new Map()
+      const memory = loadMemory()
+      const currentTabs = new Map()
+      let restoreTimer
       let disposed = false
 
       const markHandled = (key) => {
@@ -174,6 +201,38 @@ window.__ModuleLoader__.load({
         if (!rec) return
         attached.delete(sessionId)
         try { rec.stop() } catch {}
+      }
+      const rememberTabs = (tabs) => {
+        if (!Array.isArray(tabs) || tabs.length === 0) return
+        const sessionId = String(tabs[0].sessionId || '')
+        if (!sessionId) return
+        const next = tabs.map((tab) => ({ kind: tab.kind, contentId: tab.contentId }))
+          .filter((tab) => tab.kind && tab.contentId)
+        if (next.length === 0) return
+        memory[sessionId] = next.slice(-MAX_MEMORY_TABS)
+        saveMemory(memory)
+      }
+      const restoreTabs = (sessionId) => {
+        const saved = memory[sessionId]
+        if (!Array.isArray(saved) || saved.length === 0) return
+        const present = new Set((currentTabs.get(sessionId) || []).map((tab) => `${tab.kind}\0${tab.contentId}`))
+        for (const tab of saved) {
+          if (present.has(`${tab.kind}\0${tab.contentId}`)) continue
+          try {
+            if (tab.contentId.startsWith('dsh-resource://') && typeof ctx.sidebarRight.openResourceIn === 'function') {
+              ctx.sidebarRight.openResourceIn(sessionId, tab.contentId, { destination: 'sidebar' })
+            } else if (tab.contentId.startsWith('sidebar://') && typeof ctx.sidebarRight.openTabIn === 'function') {
+              ctx.sidebarRight.openTabIn(sessionId, tab.kind)
+            }
+          } catch {}
+        }
+      }
+      const scheduleRestore = (sessionId) => {
+        if (restoreTimer !== undefined) clearTimeout(restoreTimer)
+        restoreTimer = setTimeout(() => {
+          restoreTimer = undefined
+          if (ctx.sidebarRight.isExpanded?.() === true && (currentTabs.get(sessionId) || []).length === 0) restoreTabs(sessionId)
+        }, 0)
       }
       const scheduleFlush = (sessionId, retryIndex) => {
         if (disposed || retryIndex >= RETRY_DELAYS.length) return
@@ -250,18 +309,56 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const syncTabs = () => {
+        const rows = ctx.sidebarRight.openTabs?.getSnapshot?.() || []
+        const bySession = new Map()
+        for (const row of rows) {
+          const list = bySession.get(row.sessionId) || []
+          list.push(row)
+          bySession.set(row.sessionId, list)
+        }
+        for (const sessionId of new Set([...currentTabs.keys(), ...bySession.keys()])) {
+          const tabs = bySession.get(sessionId) || []
+          currentTabs.set(sessionId, tabs)
+          rememberTabs(tabs)
+        }
+        const mounted = ctx.sidebarRight.mounted.getSnapshot()
+        if (mounted && bySession.has(mounted)) currentTabs.set(mounted, bySession.get(mounted))
+      }
+      const observeSidebarOpening = () => {
+        if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return () => {}
+        let wasOpen = Boolean(document.querySelector('[data-sidebar-right-open]'))
+        const observer = new MutationObserver(() => {
+          const isOpen = document.querySelector('[data-sidebar-right-open]') !== null
+          if (!wasOpen && isOpen) {
+            const mounted = ctx.sidebarRight.mounted.getSnapshot()
+            if (mounted) scheduleRestore(mounted)
+          }
+          wasOpen = isOpen
+        })
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-right-open'] })
+        return () => observer.disconnect()
+      }
+
       const stopList = ctx.sessions.list.subscribe(syncSessions)
+      const stopTabs = ctx.sidebarRight.openTabs?.subscribe?.(() => { syncTabs() }) || (() => {})
       const stopMounted = ctx.sidebarRight.mounted.subscribe(() => {
         syncSessions()
+        syncTabs()
         const current = ctx.sidebarRight.mounted.getSnapshot()
         if (current) flush(current, 0)
       })
       syncSessions()
+      syncTabs()
       registerToolRow(ctx)
+      const stopSidebarObserver = observeSidebarOpening()
       ctx.effect(() => () => {
         disposed = true
         stopList()
+        stopTabs()
         stopMounted()
+        stopSidebarObserver()
+        if (restoreTimer !== undefined) clearTimeout(restoreTimer)
         for (const id of [...attached.keys()]) detachSession(id)
         for (const id of [...retryTimers.keys()]) clearTimer(id)
       }, 'tune-sidebar-open: listeners')

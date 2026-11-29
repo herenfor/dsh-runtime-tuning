@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.24'
+import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.25'
 
 const SELF_ANCHOR = fileURLToPath(new URL('./host-modules.mjs', import.meta.url))
 

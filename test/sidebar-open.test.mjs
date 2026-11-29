@@ -39,7 +39,7 @@ function makeObservable(initial) {
   }
 }
 
-function loadClientModule({ requireMap = {}, storageMap = new Map(), nowStart = 1_000_000 } = {}) {
+function loadClientModule({ requireMap = {}, storageMap = new Map(), nowStart = 1_000_000, sidebarOpen = false } = {}) {
   let registered
   const sandbox = {
     window: {
@@ -47,6 +47,21 @@ function loadClientModule({ requireMap = {}, storageMap = new Map(), nowStart = 
       open: (u, t, f) => { sandbox._windowOpens.push([u, t, f]) },
     },
     _windowOpens: [],
+    _sidebarOpen: sidebarOpen,
+    _mutationObservers: [],
+    ...(sidebarOpen ? {
+      document: {
+        body: {},
+        head: { appendChild: () => {} },
+        createElement: () => ({ dataset: {}, setAttribute: () => {} }),
+        querySelector: (selector) => selector === '[data-sidebar-right-open]' && sandbox._sidebarOpen ? {} : null,
+      },
+      MutationObserver: class {
+        constructor(callback) { this.callback = callback; sandbox._mutationObservers.push(this) }
+        observe() {}
+        disconnect() {}
+      },
+    } : {}),
     localStorage: {
       getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
       setItem: (k, v) => { storageMap.set(k, String(v)) },
@@ -72,7 +87,10 @@ function loadClientModule({ requireMap = {}, storageMap = new Map(), nowStart = 
     if (Object.hasOwn(requireMap, id)) return requireMap[id]
     throw new Error(`missing test require: ${id}`)
   })
-  return { mod, windowOpens: sandbox._windowOpens, storageMap }
+  return {
+    mod, windowOpens: sandbox._windowOpens, storageMap,
+    setSidebarOpen: (open) => { sandbox._sidebarOpen = open; for (const observer of sandbox._mutationObservers) observer.callback() },
+  }
 }
 
 test('L1: validateSidebarArgs and parseSidebarUrl reject invalid combinations cleanly', () => {
@@ -233,6 +251,47 @@ test('L1: client.js opens on screen immediately, queues off-screen until mounted
   assert.equal(reopened.length, 0)
   for (const d of disposers) d()
   assert.equal(windowOpens.length, 0)
+})
+
+test('L1: remembers sidebar tabs per session and restores them after the last tab closes with the panel', async () => {
+  const storageMap = new Map()
+  const { mod, setSidebarOpen } = loadClientModule({ storageMap, sidebarOpen: true })
+  const mounted = makeObservable('s1')
+  const openTabs = makeObservable([{ sessionId: 's1', kind: 'browser', contentId: 'dsh-resource://browser/preview' }])
+  const opened = []
+  let expanded = true
+  const disposers = []
+  const ctx = {
+    sessions: { list: makeObservable({ ids: ['s1'], byId: { s1: {} } }), binding: () => undefined },
+    sidebarRight: {
+      mounted, openTabs, isExpanded: () => expanded,
+      openResourceIn: (...args) => opened.push(args), openTabIn: () => {},
+    },
+    get: () => undefined,
+    inject: () => {},
+    effect: (fn) => { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose) },
+  }
+  mod.apply(ctx)
+  expanded = false
+  setSidebarOpen(false)
+  openTabs.set([])
+  expanded = true
+  setSidebarOpen(true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['s1', 'dsh-resource://browser/preview', { destination: 'sidebar' }]])
+
+  mounted.set('s2')
+  openTabs.set([{ sessionId: 's2', kind: 'browser', contentId: 'dsh-resource://browser/other' }])
+  expanded = false
+  setSidebarOpen(false)
+  openTabs.set([])
+  expanded = true
+  setSidebarOpen(true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [
+    ['s1', 'dsh-resource://browser/preview', { destination: 'sidebar' }],
+    ['s2', 'dsh-resource://browser/other', { destination: 'sidebar' }],
+  ])
 })
 
 test('L1: client.js registers clickable tool.call.toolview row and falls back to window.open on manual click if browser tab is disabled', () => {

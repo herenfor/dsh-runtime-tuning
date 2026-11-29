@@ -87,7 +87,7 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 本次更新
 
-**`0.2.24` · 修复运行中插件页在线热更新命中旧 ESM 缓存问题（含 `0.2.22`–`0.2.23` 改动）**
+**`0.2.25` · 新增按 session 记忆右侧栏页签，并修复运行中插件页在线热更新命中旧 ESM 缓存问题**
 
 - **兼容同目录在线热更新**：非版本化目录安装（如 `desktop-wsl`）在 DSH 运行中直接更新并重载入口时，内部共享模块（`host-modules.mjs`、`chat-answer-fix.mjs`、`tool-use-prompt.mjs`）附带版本化后缀，避免新增导出 `hostAnchors` 时命中已缓存的旧版 `0.2.21` ESM 模块导致 `approval-info` / `ask-nonblocking` 激活报错。
 - **压缩优化插件默认不开启（`0.2.23`）**：因 DSH `0.2.2-rc.5` 官方已修复其压缩工具，`tuned` 与 `collaborative` 默认均沿用官方 `@deepseek-ai/dsh-compaction-basic`；`< 0.2.2-rc.5` 或需显式覆盖档位时可在 `collaborative` 设 `compactionEffort: true` 或手动指向 `compaction-effort.mjs`。
@@ -108,11 +108,11 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 已测版本
 
-**当前版本：`@herenfor/dsh-tune@0.2.24`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
+**当前版本：`@herenfor/dsh-tune@0.2.25`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
 
 | 验证项目 | DSH 版本 | 环境与已验证范围 |
 | --- | --- | --- |
-| 在线热更新 / 默认配置 / 启动器兼容（`0.2.22` – `0.2.24`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；`0.2.21` 缓存模拟同目录带参热更新回归、`compaction-effort` 默认不开启与按需开启切换、外部启动器 `profileContext.installAnchor` / `dir` / wrapper hop / 无 `./package.json` 导出单测、`approval-info.apply` 回归及离线打包安装校验 |
+| 在线热更新 / 默认配置 / 启动器兼容（`0.2.22` – `0.2.25`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；`0.2.21` 缓存模拟同目录带参热更新回归、`compaction-effort` 默认不开启与按需开启切换、外部启动器 `profileContext.installAnchor` / `dir` / wrapper hop / 无 `./package.json` 导出单测、`approval-info.apply` 回归及离线打包安装校验 |
 | Worktree 可视化与管理 / 流式恢复（`0.2.21`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；真实 Git Worktree L1 + 真实 DSH Host / Cordis / `dsh-tools` / `dsh-session` / WebServer HTTP L2、离线打包安装校验与本机 `desktop-wsl` 实测 |
 | 对话内全历史查找（`0.2.20`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4** / **24.22.3**；L1/L2 单测（含真实 `dsh-client-shortcuts` 6 端注册、宿主配置与流式/跳转回归）、离线打包与隔离 Chromium 端到端实测（快捷键、拖拽复位、`Aa` 悬停、范围菜单、全历史扫描与折叠展开） |
 | 自主侧栏预览（`0.2.19`） | **0.2.2-rc.3** | Linux / WSL，Node.js **22.23.4**；L1/L2 契约、启动图与 `dsh-wsl` 镜像校验、离线宿主集成；并在本机 `desktop-wsl` 桥接实测侧栏打开效果 |

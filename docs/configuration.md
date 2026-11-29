@@ -225,6 +225,8 @@ DSH 的模型几乎只在最后才写正文，干活时不说话：近期 17 个
 |---|---|---|
 | `enabled` | `true` | 在 `runtime-tuning-sidebar-open` 下设为 `false` 可关闭该工具与侧栏自动打开 |
 
+侧栏页签会另外按 session 记忆最近打开的内容。收起侧栏只改变显示状态，不清除页签；如果关闭最后一个页签同时收起侧栏，再次展开时会恢复最近记忆的资源或页面。恢复范围限制为当前仍注册的 DSH 页签类型，关闭插件后不会继续执行恢复。
+
 如要彻底停用前端侧栏模块加载，也可在 profile 的 `cordis.patch.yml` 中写 `- id: runtime-tuning-sidebar-open` + `disabled: true`。
 
 **conversation-find（对话内全历史查找）**
