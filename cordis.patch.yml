@@ -36,6 +36,8 @@
       name: ./ui-chat/index.mjs
     - id: runtime-tuning-sidebar-open
       name: ./ui-sidebar-open/index.mjs
+    - id: runtime-tuning-sidebar-pinned
+      name: ./ui-sidebar-pinned/index.mjs
     - id: runtime-tuning-conversation-find
       name: ./ui-conversation-find/index.mjs
     - id: runtime-tuning-worktree

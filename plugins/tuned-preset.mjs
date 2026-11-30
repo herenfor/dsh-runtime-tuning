@@ -1,6 +1,6 @@
 // Keep the official preset lifecycle and schema; only anchor our own child module.
-import { hostImport } from './host-modules.mjs?v=0.2.25'
-import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.25'
+import { hostImport } from './host-modules.mjs?v=0.2.26-dev.0'
+import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.26-dev.0'
 
 const { default: OfficialPreset } = await hostImport('dsh-agent-preset')
 
