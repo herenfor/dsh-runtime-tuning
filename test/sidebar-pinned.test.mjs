@@ -504,3 +504,146 @@ test('swallow-proof DOM sync hides only rendered entries, preserves unpinned nes
   childBtn.dispatch('click', { stopPropagation() {} })
   assert.ok(!injected.pinStore.getSnapshot().projects.includes('child'))
 })
+
+test('MutationObserver stays quiescent on mount without microtask loop or duplicate host divs', async () => {
+  const { document, localStorage } = createFakeDom({
+    'dsh.tune.sidebar-pinned.v1': JSON.stringify({ projects: ['w1'], order: ['workspace:w1'], expanded: { w1: true } }),
+  })
+  const activeObservers = new Set()
+  const notifyMutation = (target) => {
+    for (const obs of activeObservers) obs._record(target)
+  }
+  const origAppend = FakeElement.prototype.append
+  const origPrepend = FakeElement.prototype.prepend
+  const origSetAttr = FakeElement.prototype.setAttribute
+  const origRemoveAttr = FakeElement.prototype.removeAttribute
+  FakeElement.prototype.append = function (...nodes) { origAppend.apply(this, nodes); notifyMutation(this) }
+  FakeElement.prototype.prepend = function (...nodes) { origPrepend.apply(this, nodes); notifyMutation(this) }
+  FakeElement.prototype.setAttribute = function (k, v) { origSetAttr.call(this, k, v); notifyMutation(this) }
+  FakeElement.prototype.removeAttribute = function (k) { origRemoveAttr.call(this, k); notifyMutation(this) }
+
+  try {
+    let observerCallbacks = 0
+    class FakeMutationObserver {
+      constructor(cb) { this.cb = cb; this.target = null; this.queue = []; this.pending = false }
+      observe(target) { this.target = target; activeObservers.add(this) }
+      disconnect() { this.target = null; this.queue = []; activeObservers.delete(this) }
+      takeRecords() { const out = this.queue; this.queue = []; return out }
+      _record(node) {
+        if (!this.target || !this.target.contains(node)) return
+        this.queue.push({ target: node })
+        if (this.pending) return
+        this.pending = true
+        queueMicrotask(() => {
+          this.pending = false
+          if (this.queue.length === 0) return
+          const batch = this.takeRecords()
+          observerCallbacks++
+          this.cb(batch, this)
+        })
+      }
+    }
+
+    const rafQueue = new Map()
+    let nextRafId = 1
+    let rafScheduled = 0
+    const requestAnimationFrame = (fn) => { rafScheduled++; const id = nextRafId++; rafQueue.set(id, fn); return id }
+    const cancelAnimationFrame = (id) => { rafQueue.delete(id) }
+
+    const slotWrap = new FakeElement('div', { 'data-slot': 'sidebar.workspaces' })
+    const listArea = new FakeElement('div', { 'data-sidebar-list-area': '' })
+    const tree = new FakeElement('div', { className: 'tree' })
+    const sec1 = new FakeElement('div', { className: 'groupSection' })
+    const row1 = new FakeElement('div', { 'data-row-key': 'workspace:w1' })
+    row1.append(new FakeElement('span', { className: 'rowActions' }))
+    sec1.append(row1)
+    tree.append(sec1)
+    listArea.append(tree)
+    slotWrap.append(listArea)
+    document.body.append(slotWrap)
+
+    const stateVals = []
+    const refVals = []
+    let mountEffect = null
+    let idxState = 0
+    let idxRef = 0
+    let registered = null
+    const React = {
+      createElement: (type, props, ...children) => ({ type, props, children }),
+      useState(init) {
+        const i = idxState++
+        if (!(i in stateVals)) stateVals[i] = typeof init === 'function' ? init() : init
+        return [stateVals[i], (v) => { stateVals[i] = typeof v === 'function' ? v(stateVals[i]) : v }]
+      },
+      useRef(init) {
+        const i = idxRef++
+        if (!(i in refVals)) refVals[i] = { current: init }
+        return refVals[i]
+      },
+      useEffect(fn, deps) {
+        if (Array.isArray(deps) && deps.length === 0 && !mountEffect) mountEffect = fn
+      },
+    }
+    const ReactDOM = { createPortal: (node, container) => ({ portal: true, node, container }) }
+    const { mod } = loadClientModule(
+      { document, localStorage, MutationObserver: FakeMutationObserver, requestAnimationFrame, cancelAnimationFrame },
+      React,
+      ReactDOM,
+    )
+    const workspacesSnap = {
+      phase: 'ready',
+      items: [
+        { workspaceId: 'w1', title: 'One', path: '/home/u/1', sessionIds: [] },
+        { workspaceId: 'w2', title: 'Two', path: '/home/u/2', sessionIds: [] },
+      ],
+      pinnedSessionIds: [],
+      archivedSessionIds: [],
+    }
+    mod.apply({
+      effect(fn) { return fn() },
+      slots: { register(opts, comp) { registered = { opts, comp }; return () => {} }, inject(_n, fn) { fn() } },
+      workspaces: { list: { getSnapshot: () => workspacesSnap, subscribe: () => () => {} } },
+      sessions: { list: { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} } },
+      uiWorkspace: { openSession() {}, startSession() {} },
+    })
+
+    // First render + mount effect WITHOUT re-rendering React state yet (the exact race that previously froze Chrome!).
+    const injected = registered.opts.inject()
+    registered.comp(injected)
+    const cleanup = mountEffect()
+
+    // Flush microtasks: self-mutations must be drained by takeRecords() -> zero observer loops, exactly 1 host div!
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.equal(listArea.querySelectorAll('[data-runtime-pinned-host]').length, 1)
+    assert.equal(observerCallbacks, 0)
+    assert.equal(rafQueue.size, 0)
+
+    // Mutations inside our own portal host must be ignored (0 frames scheduled).
+    const hostEl = listArea.querySelector('[data-runtime-pinned-host]')
+    hostEl.append(new FakeElement('div', { 'data-runtime-pinned-panel': '' }))
+    await Promise.resolve()
+    assert.equal(rafQueue.size, 0)
+
+    // External DSH mutation (adding workspace w2) schedules exactly 1 rAF, injects button, then returns quiescent!
+    const sec2 = new FakeElement('div', { className: 'groupSection' })
+    const row2 = new FakeElement('div', { 'data-row-key': 'workspace:w2' })
+    row2.append(new FakeElement('span', { className: 'rowActions' }))
+    sec2.append(row2)
+    tree.append(sec2)
+    await Promise.resolve()
+    assert.equal(rafQueue.size, 1)
+    for (const [id, fn] of [...rafQueue.entries()]) { rafQueue.delete(id); fn() }
+    await Promise.resolve()
+    assert.equal(rafQueue.size, 0)
+    assert.ok(row2.querySelector('[data-runtime-pinned-project-button]'))
+    assert.equal(listArea.querySelectorAll('[data-runtime-pinned-host]').length, 1)
+    assert.equal(rafScheduled, 1)
+    cleanup()
+  } finally {
+    FakeElement.prototype.append = origAppend
+    FakeElement.prototype.prepend = origPrepend
+    FakeElement.prototype.setAttribute = origSetAttr
+    FakeElement.prototype.removeAttribute = origRemoveAttr
+  }
+})

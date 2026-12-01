@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
     const SESSION_WATERMARK_BASE = 5
     const SESSION_WATERMARK_STEP = 5
     const PINNED_DRAG_MIME = 'application/x-dsh-sidebar-pinned'
+    const EMPTY_PINNED_STATE = Object.freeze({ projects: [], order: [], expanded: {} })
     const EMPTY_WORKSPACES = Object.freeze({ items: [], pinnedSessionIds: [], archivedSessionIds: [] })
     const EMPTY_SESSIONS = Object.freeze({ ids: [], byId: {} })
     const EMPTY_STATUS = new Map()
@@ -768,7 +769,7 @@ window.__ModuleLoader__.load({
       pinStore, workspacesSource, sessionsSource, statusSource, localeSource,
       openSession, startSession, toggleSession, useContextMenu,
     }) {
-      const pinnedState = useObservable(pinStore, emptyPinnedState())
+      const pinnedState = useObservable(pinStore, EMPTY_PINNED_STATE)
       const workspaces = useObservable(workspacesSource, EMPTY_WORKSPACES) || EMPTY_WORKSPACES
       const sessions = useObservable(sessionsSource, EMPTY_SESSIONS) || EMPTY_SESSIONS
       const statusMap = useObservable(statusSource, EMPTY_STATUS) || EMPTY_STATUS
@@ -782,6 +783,8 @@ window.__ModuleLoader__.load({
 
       const t = copyForLocale(getLocaleId(localeSnap))
       const panelRef = React.useRef(null)
+      const hostElRef = React.useRef(null)
+      const runSyncRef = React.useRef(null)
       const [hostEl, setHostEl] = React.useState(null)
       const [env, setEnv] = React.useState(() => ({
         isWide: false,
@@ -829,16 +832,20 @@ window.__ModuleLoader__.load({
         if (typeof document === 'undefined') return
         injectStyle()
         const listArea = document.querySelector('[data-sidebar-list-area]')
-        let activeHost = hostEl
+        let activeHost = hostElRef.current
         if (listArea) {
           if (!activeHost) {
-            activeHost = document.createElement('div')
-            activeHost.dataset.runtimePinnedHost = ''
-            setHostEl(activeHost)
+            activeHost = listArea.querySelector('[data-runtime-pinned-host]')
+            if (!activeHost) {
+              activeHost = document.createElement('div')
+              activeHost.dataset.runtimePinnedHost = ''
+            }
+            hostElRef.current = activeHost
           }
           if (activeHost.parentNode !== listArea || listArea.firstElementChild !== activeHost) {
             listArea.prepend(activeHost)
           }
+          if (hostEl !== activeHost) setHostEl(activeHost)
         }
         const nextView = readViewState()
         const nextViewKey = JSON.stringify([nextView.groupBy, nextView.orderBy, nextView.archivedFilter, nextView.sessionOrderByAccount])
@@ -943,39 +950,93 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (typeof document === 'undefined') return undefined
-        let scheduled = false
-        const scheduleSync = () => {
-          if (scheduled) return
-          scheduled = true
-          queueMicrotask(() => { scheduled = false; syncRef.current?.() })
+        let disposed = false
+        let syncing = false
+        let rafId = null
+        let timerId = null
+        let observedTarget = null
+        let observer = null
+
+        const cancelScheduled = () => {
+          if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+          if (timerId !== null) clearTimeout(timerId)
+          rafId = null
+          timerId = null
         }
-        const observer = typeof MutationObserver === 'function' ? new MutationObserver(scheduleSync) : null
-        const target = document.querySelector('[data-slot="sidebar.workspaces"]') || document.body
-        if (observer && target) observer.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-row-key'] })
+
+        const ensureObserverTarget = () => {
+          if (!observer || disposed) return
+          const preferred = document.querySelector('[data-slot="sidebar.workspaces"]')
+          const nextTarget = preferred || document.body
+          if (!nextTarget || nextTarget === observedTarget) return
+          observer.disconnect()
+          observedTarget = nextTarget
+          observer.observe(nextTarget, preferred
+            ? { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-row-key'] }
+            : { childList: true, subtree: true })
+        }
+
+        const runSync = () => {
+          if (disposed || syncing) return
+          syncing = true
+          try {
+            syncRef.current?.()
+            ensureObserverTarget()
+          } finally {
+            observer?.takeRecords?.()
+            syncing = false
+          }
+        }
+        runSyncRef.current = runSync
+
+        const scheduleSync = () => {
+          if (disposed || syncing || rafId !== null || timerId !== null) return
+          if (typeof requestAnimationFrame === 'function') {
+            rafId = requestAnimationFrame(() => { rafId = null; runSync() })
+          } else {
+            timerId = setTimeout(() => { timerId = null; runSync() }, 16)
+          }
+        }
+
+        if (typeof MutationObserver === 'function') {
+          observer = new MutationObserver((records) => {
+            if (syncing) return
+            const host = hostElRef.current
+            if (host && Array.isArray(records) && records.length > 0 && records.every(r => host.contains(r.target))) return
+            scheduleSync()
+          })
+        }
+
         const onInput = (event) => { if (event.target?.closest?.('[data-sidebar-workspace-header]')) scheduleSync() }
-        const onClick = () => scheduleSync()
+        const onClick = () => { if (document.querySelector('[data-sidebar-list-area]')) scheduleSync() }
         const onStorage = (event) => { if (!event.key || event.key === VIEW_STORAGE_KEY) scheduleSync() }
         document.addEventListener('input', onInput, true)
-        document.addEventListener('click', onClick, true)
+        document.addEventListener('click', onClick, false)
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
           window.addEventListener('storage', onStorage)
         }
-        syncRef.current?.()
+        runSync()
         return () => {
+          disposed = true
+          runSyncRef.current = null
+          cancelScheduled()
           observer?.disconnect()
           document.removeEventListener('input', onInput, true)
-          document.removeEventListener('click', onClick, true)
+          document.removeEventListener('click', onClick, false)
           if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
             window.removeEventListener('storage', onStorage)
           }
           clearAllHidden()
           for (const btn of document.querySelectorAll('[data-runtime-pinned-project-button]')) btn.remove()
+          hostElRef.current?.remove?.()
+          hostElRef.current = null
           for (const host of document.querySelectorAll('[data-runtime-pinned-host]')) host.remove()
         }
       }, [])
 
       React.useEffect(() => {
-        syncRef.current?.()
+        if (runSyncRef.current) runSyncRef.current()
+        else syncRef.current?.()
       }, [
         hostEl, shouldShowPanel, visibleEntries.join('\0'), effective.projects.join('\0'),
         pinnedSessions.join('\0'), workspaceIds.join('\0'), t.heading,
