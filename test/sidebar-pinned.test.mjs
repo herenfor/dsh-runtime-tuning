@@ -177,6 +177,19 @@ class FakeElement {
     return cur.tagName === 'DOCUMENT' || cur.tagName === 'BODY' || cur.tagName === 'HEAD'
   }
   get firstElementChild() { return this.children[0] || null }
+  get nextElementSibling() {
+    if (!this.parentElement) return null
+    const idx = this.parentElement.children.indexOf(this)
+    return idx >= 0 ? (this.parentElement.children[idx + 1] || null) : null
+  }
+  insertBefore(node, refNode) {
+    if (node.parentElement) node.remove()
+    node.parentElement = this; node.parentNode = this
+    const idx = refNode ? this.children.indexOf(refNode) : -1
+    if (idx < 0) this.children.push(node)
+    else this.children.splice(idx, 0, node)
+    return node
+  }
   setAttribute(k, v) { this.attributes.set(k, String(v)) }
   getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null }
   hasAttribute(k) { return this.attributes.has(k) }
@@ -646,4 +659,139 @@ test('MutationObserver stays quiescent on mount without microtask loop or duplic
     FakeElement.prototype.setAttribute = origSetAttr
     FakeElement.prototype.removeAttribute = origRemoveAttr
   }
+})
+
+test('mounts above sidebar.workspaces in regionArea and hides entire HoverCard-wrapped groupSection cleanly', () => {
+  const { document, localStorage } = createFakeDom({
+    'dsh.tune.sidebar-pinned.v1': JSON.stringify({ projects: ['w1'], order: ['workspace:w1', 'session:s2'], expanded: { w1: true } }),
+  })
+  const regionArea = new FakeElement('div', { className: 'regionArea' })
+  const slotWrap = new FakeElement('div', { 'data-slot': 'sidebar.workspaces' })
+  const root = new FakeElement('div', { className: 'root' })
+  const header = new FakeElement('div', { 'data-sidebar-workspace-header': '' })
+  const listArea = new FakeElement('div', { 'data-sidebar-list-area': '' }, { top: 36, bottom: 400, left: 0, right: 240, width: 240, height: 364 })
+  const tree = new FakeElement('div', { role: 'tree' })
+
+  // Exact real DSH DOM: .groupSection > span(HoverCard) > div[data-row-key="workspace:w1"] + span(HoverCard) > div[data-row-key="session:..."]
+  const w1Sec = new FakeElement('div', { className: 'groupSection' }, { top: 40, bottom: 140, left: 0, right: 240, width: 240, height: 100 })
+  const w1Hover = new FakeElement('span', { className: 'hoverRoot' })
+  const w1Row = new FakeElement('div', { 'data-row-key': 'workspace:w1' })
+  w1Row.append(new FakeElement('span', { className: 'rowActions' }))
+  w1Hover.append(w1Row)
+  const w1S1Hover = new FakeElement('span', { className: 'hoverRoot' })
+  const w1S1Row = new FakeElement('div', { 'data-row-key': 'session:s1' })
+  w1S1Hover.append(w1S1Row)
+  const w1Overflow = new FakeElement('button', { 'data-row-key': 'overflow:w1' })
+  w1Sec.append(w1Hover, w1S1Hover, w1Overflow)
+
+  const w2Sec = new FakeElement('div', { className: 'groupSection' }, { top: 144, bottom: 220, left: 0, right: 240, width: 240, height: 76 })
+  const w2Hover = new FakeElement('span', { className: 'hoverRoot' })
+  const w2Row = new FakeElement('div', { 'data-row-key': 'workspace:w2' })
+  w2Row.append(new FakeElement('span', { className: 'rowActions' }))
+  w2Hover.append(w2Row)
+  const w2S2Hover = new FakeElement('span', { className: 'hoverRoot' })
+  const w2S2Row = new FakeElement('div', { 'data-row-key': 'session:s2' })
+  w2S2Hover.append(w2S2Row)
+  w2Sec.append(w2Hover, w2S2Hover)
+
+  const w3Sec = new FakeElement('div', { className: 'groupSection' }, { top: 224, bottom: 300, left: 0, right: 240, width: 240, height: 76 })
+  const w3Hover = new FakeElement('span', { className: 'hoverRoot' })
+  const w3Row = new FakeElement('div', { 'data-row-key': 'workspace:w3' })
+  w3Row.append(new FakeElement('span', { className: 'rowActions' }))
+  w3Hover.append(w3Row)
+  w3Sec.append(w3Hover)
+
+  tree.append(w1Sec, w2Sec, w3Sec)
+  listArea.append(tree)
+  root.append(header, listArea)
+  slotWrap.append(root)
+  regionArea.append(slotWrap)
+  document.body.append(regionArea)
+
+  const stateVals = []
+  const refVals = []
+  let effects = []
+  let idxState = 0
+  let idxRef = 0
+  let registered = null
+  const panelEl = new FakeElement('div', { 'data-runtime-pinned-panel': '' }, { top: 0, bottom: 96, left: 0, right: 240, width: 240, height: 96 })
+  panelEl.append(
+    new FakeElement('div', { 'data-runtime-pinned-entry': 'workspace:w1' }),
+    new FakeElement('div', { 'data-runtime-pinned-entry': 'session:s2' }),
+  )
+
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState(init) {
+      const i = idxState++
+      if (!(i in stateVals)) stateVals[i] = typeof init === 'function' ? init() : init
+      return [stateVals[i], (v) => { stateVals[i] = typeof v === 'function' ? v(stateVals[i]) : v }]
+    },
+    useRef(init) {
+      const i = idxRef++
+      if (!(i in refVals)) refVals[i] = { current: init }
+      return refVals[i]
+    },
+    useEffect(fn) { effects.push(fn) },
+  }
+  const ReactDOM = { createPortal: (node, container) => ({ portal: true, node, container }) }
+  const { mod } = loadClientModule({ document, localStorage }, React, ReactDOM)
+  const calls = []
+  const workspacesSnap = {
+    phase: 'ready',
+    items: [
+      { workspaceId: 'w1', title: 'One', path: '/home/u/1', sessionIds: ['s1'] },
+      { workspaceId: 'w2', title: 'Two', path: '/home/u/2', sessionIds: ['s2'] },
+      { workspaceId: 'w3', title: 'Three', path: '/mnt/c/Work', sessionIds: [] },
+    ],
+    pinnedSessionIds: ['s2'],
+    archivedSessionIds: [],
+  }
+  mod.apply({
+    effect(fn) { return fn() },
+    slots: { register(opts, comp) { registered = { opts, comp }; return () => {} }, inject(_n, fn) { fn() } },
+    workspaces: {
+      list: { getSnapshot: () => workspacesSnap, subscribe: () => () => {} },
+      insertBefore(src, before) { calls.push([src, before]); return Promise.resolve() },
+    },
+    sessions: { list: { getSnapshot: () => ({ ids: ['s1', 's2'], byId: {} }), subscribe: () => () => {} } },
+    uiWorkspace: { openSession() {}, startSession() {} },
+  })
+
+  const injected = registered.opts.inject()
+  const renderHost = () => {
+    idxState = 0; idxRef = 0; effects = []
+    registered.comp(injected)
+    for (const fn of effects) fn()
+  }
+  renderHost()
+
+  // Host mounts inside regionArea directly BEFORE [data-slot="sidebar.workspaces"] (above "项目" header).
+  assert.equal(regionArea.firstElementChild.hasAttribute('data-runtime-pinned-host'), true)
+  assert.equal(regionArea.firstElementChild.nextElementSibling, slotWrap)
+
+  // Mount panel with real geometry and sync again.
+  regionArea.firstElementChild.append(panelEl)
+  refVals[0].current = panelEl
+  renderHost()
+
+  // Entire HoverCard-wrapped w1 groupSection (NOT just the HoverCard span!) is hidden -> zero duplicate workspace/sessions below!
+  assert.equal(w1Sec.getAttribute('data-runtime-pinned-hidden'), 'section')
+  assert.equal(w1Hover.hasAttribute('data-runtime-pinned-hidden'), false)
+  // Standalone pinned session s2 hides its HoverCard wrapper span cleanly -> zero phantom gap!
+  assert.equal(w2S2Hover.getAttribute('data-runtime-pinned-hidden'), 'session')
+  // Unpinned workspaces remain visible.
+  assert.equal(w2Sec.hasAttribute('data-runtime-pinned-hidden'), false)
+  assert.equal(w3Sec.hasAttribute('data-runtime-pinned-hidden'), false)
+
+  // Drag repair resolves HoverCard-wrapped workspace rows to their real .groupSection!
+  const makeEv = (target, clientY) => ({
+    target, clientY, dataTransfer: { dropEffect: '' },
+    preventDefault() {}, stopPropagation() {},
+  })
+  document.emit('dragstart', makeEv(w2Row, 150))
+  document.emit('dragover', makeEv(w3Row, 290))
+  assert.equal(w3Sec.getAttribute('data-runtime-workspace-drop'), 'after')
+  document.emit('drop', makeEv(w3Row, 290))
+  assert.deepEqual(calls, [['w2', undefined]])
 })

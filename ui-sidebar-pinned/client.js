@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const PINNED_STORAGE_KEY = 'dsh.tune.sidebar-pinned.v1'
+    const PINNED_COLLAPSED_KEY = 'dsh.tune.sidebar-pinned.collapsed.v1'
     const VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
     const DEFAULT_WORKSPACE_DIRECTORY = 'default-workspace'
     const SESSION_WATERMARK_BASE = 5
@@ -429,11 +430,15 @@ window.__ModuleLoader__.load({
       const style = document.createElement('style')
       style.dataset.runtimeTuningPinnedCss = ''
       style.textContent = [
-        '[data-runtime-pinned-host]{display:block;width:100%;box-sizing:border-box}',
-        '[data-runtime-pinned-panel]{display:flex;flex-direction:column;gap:2px;padding:0 0 8px;margin:0 0 6px;border-bottom:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.2));color:var(--dsw-alias-label-primary,inherit);box-sizing:border-box}',
-        '[data-runtime-pinned-heading]{display:flex;align-items:center;height:24px;padding:0 8px 0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,4px));font-size:12px;line-height:16px;font-weight:500;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8));user-select:none}',
+        '[data-runtime-pinned-host]{flex:none;display:block;width:100%;box-sizing:border-box}',
+        '[data-runtime-pinned-panel]{display:flex;flex-direction:column;gap:2px;padding:0 0 8px;margin:0 0 4px;border-bottom:0.5px solid var(--dsw-alias-border-l3,rgba(128,128,128,.2));color:var(--dsw-alias-label-primary,inherit);box-sizing:border-box}',
+        '[data-runtime-pinned-heading]{display:flex;align-items:center;gap:6px;width:100%;height:32px;border:0;background:transparent;padding:0 8px 0 var(--dsh-sidebar-row-padding,12px);font:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8));cursor:pointer;text-align:left;user-select:none;box-sizing:border-box}',
+        '[data-runtime-pinned-heading]:hover{color:var(--dsw-alias-label-secondary,inherit)}',
+        '[data-runtime-pinned-heading-chevron]{display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;opacity:.7}',
+        '[data-runtime-pinned-heading-count]{margin-left:auto;font-size:12px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.75))}',
         '[data-runtime-pinned-entry]{position:relative;display:flex;flex-direction:column;gap:2px}',
-        '[data-runtime-pinned-row]{display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap,8px);height:32px;min-width:0;border:0;border-inline:var(--dsh-sidebar-paint-inset,4px) solid transparent;border-radius:var(--dsw-radius-md,8px);background:transparent;background-clip:padding-box;box-sizing:border-box;padding:0 8px;padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,4px));color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:20px;cursor:pointer;user-select:none}',
+        '[data-runtime-pinned-entry]+[data-runtime-pinned-entry][data-entry-kind="workspace"],[data-runtime-pinned-entry][data-entry-kind="workspace"]+[data-runtime-pinned-entry]{margin-top:2px}',
+        '[data-runtime-pinned-row]{display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap,6px);height:32px;min-width:0;border:0;border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;border-radius:var(--dsw-radius-md,8px);background:transparent;background-clip:padding-box;box-sizing:border-box;padding:0 8px;padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));color:var(--dsw-alias-label-primary,inherit);font-size:14px;line-height:20px;cursor:pointer;user-select:none}',
         '[data-runtime-pinned-row]:hover,[data-runtime-pinned-row][data-selected="true"]{background-color:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}',
         '[data-runtime-pinned-row][data-archived="true"]{opacity:.6}',
         '[data-runtime-pinned-row][data-dragging="true"]{opacity:.45}',
@@ -442,15 +447,14 @@ window.__ModuleLoader__.load({
         '[data-runtime-pinned-row][data-kind="workspace"] [data-runtime-pinned-chevron]{display:none}',
         '@media(hover:hover){[data-runtime-pinned-row][data-kind="workspace"]:hover [data-runtime-pinned-folder]{display:none}[data-runtime-pinned-row][data-kind="workspace"]:hover [data-runtime-pinned-chevron]{display:inline-flex}}',
         '[data-runtime-pinned-title]{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-        '[data-runtime-pinned-badge]{flex:none;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8))}',
+        '[data-runtime-pinned-badge]{flex:none;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8))}',
         '[data-runtime-pinned-actions]{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:auto}',
         '@media(hover:hover){[data-runtime-pinned-row] [data-runtime-pinned-actions]{display:none}[data-runtime-pinned-row]:hover [data-runtime-pinned-actions],[data-runtime-pinned-row]:focus-within [data-runtime-pinned-actions]{display:inline-flex}[data-runtime-pinned-row]:hover [data-runtime-pinned-badge]{display:none}}',
         '[data-runtime-pinned-btn],[data-runtime-pinned-project-button]{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}',
         '[data-runtime-pinned-btn]:hover,[data-runtime-pinned-project-button]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary,inherit)}',
         '[data-runtime-pinned-project-button][data-pinned="true"]{color:var(--dsw-alias-state-business-primary,#3b82f6)}',
         '[data-runtime-pinned-children]{display:flex;flex-direction:column;gap:2px}',
-        '[data-runtime-pinned-row][data-child="true"]{padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,4px) + 12px)}',
-        '[data-runtime-pinned-overflow]{width:100%;height:28px;border:0;border-radius:var(--dsw-radius-sm,6px);padding:0 8px 0 calc(var(--dsh-sidebar-row-padding,12px) + 28px);background:transparent;cursor:pointer;text-align:left;font-size:12px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8))}',
+        '[data-runtime-pinned-overflow]{width:100%;height:28px;border:0;border-radius:var(--dsw-radius-sm,6px);padding:0 8px 0 calc(var(--dsh-sidebar-row-padding,12px) + 16px + var(--dsh-sidebar-label-gap,6px));background:transparent;cursor:pointer;text-align:left;font-size:12px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8))}',
         '[data-runtime-pinned-overflow]:hover{color:var(--dsw-alias-label-secondary,inherit)}',
         '[data-runtime-pinned-dot]{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-business-primary,#3b82f6)}',
         '[data-runtime-pinned-dot][data-state="running"]{animation:dsh-tune-pin-pulse 1.4s ease-in-out infinite}',
@@ -515,11 +519,21 @@ window.__ModuleLoader__.load({
       setProjectExpanded, moveEntry, getTriggerProps,
     }) {
       const [watermarks, setWatermarks] = React.useState({})
+      const [sectionCollapsed, setSectionCollapsed] = React.useState(() => {
+        try { return typeof localStorage !== 'undefined' && localStorage.getItem(PINNED_COLLAPSED_KEY) === '1' } catch { return false }
+      })
       const [dragOver, setDragOver] = React.useState(null)
       const [dragSource, setDragSource] = React.useState(null)
       const dragSourceRef = React.useRef(null)
       const archivedSet = new Set(archivedSessions)
       const activeArchivedFilter = viewState.archivedFilter === 'show' ? [] : archivedSessions
+      const toggleSectionCollapsed = () => {
+        setSectionCollapsed(prev => {
+          const next = !prev
+          try { localStorage?.setItem(PINNED_COLLAPSED_KEY, next ? '1' : '0') } catch {}
+          return next
+        })
+      }
 
       const beginDrag = (event, key) => {
         event.stopPropagation()
@@ -572,14 +586,24 @@ window.__ModuleLoader__.load({
       return h('div', {
         ref: panelRef,
         'data-runtime-pinned-panel': '',
+        'data-runtime-pinned-collapsed': sectionCollapsed ? 'true' : undefined,
+        'data-runtime-pinned-keys': entries.join('\0'),
         role: 'region',
         'aria-label': t.heading,
         onDragLeave: (event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setDragOver(null)
         },
       },
-      h('div', { 'data-runtime-pinned-heading': '' }, t.heading),
-      entries.map(key => {
+      h('button', {
+        type: 'button',
+        'data-runtime-pinned-heading': '',
+        'aria-expanded': !sectionCollapsed,
+        onClick: toggleSectionCollapsed,
+      },
+      h('span', null, t.heading),
+      h('span', { 'data-runtime-pinned-heading-chevron': '' }, h(IconChevron, { open: !sectionCollapsed })),
+      sectionCollapsed && h('span', { 'data-runtime-pinned-heading-count': '' }, String(entries.length))),
+      !sectionCollapsed && entries.map(key => {
         const [kind, id] = splitKey(key)
         const dropHalf = dragOver && dragOver.key === key ? dragOver.half : undefined
         if (kind === 'workspace') {
@@ -605,6 +629,7 @@ window.__ModuleLoader__.load({
           return h('div', {
             key,
             'data-runtime-pinned-entry': key,
+            'data-entry-kind': 'workspace',
             'data-runtime-pinned-drop': dropHalf,
             onDragOver: (event) => handleDragOver(event, key),
             onDrop: (event) => handleDrop(event, key),
@@ -685,6 +710,7 @@ window.__ModuleLoader__.load({
         return h('div', {
           key,
           'data-runtime-pinned-entry': key,
+          'data-entry-kind': 'session',
           'data-runtime-pinned-drop': dropHalf,
           onDragOver: (event) => handleDragOver(event, key),
           onDrop: (event) => handleDrop(event, key),
@@ -716,17 +742,33 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    const sectionForWorkspaceRow = (row, listArea) => {
+    const rowContainer = (row, stopAt) => {
       const parent = row?.parentElement
-      if (!parent || parent === listArea || parent === document.body) return null
-      return parent
+      if (parent && parent !== stopAt && parent !== document.body && parent.tagName === 'SPAN') return parent
+      return row
+    }
+
+    const sectionForWorkspaceRow = (row, listArea) => {
+      const holder = rowContainer(row, listArea)
+      const section = holder?.parentElement
+      if (!section || section === listArea || section === document.body) return null
+      if (section.getAttribute?.('role') === 'tree') return null
+      return section
     }
 
     const directWorkspaceHeader = (section) => {
-      if (!section || !section.children) return null
+      if (!section || section.tagName === 'SPAN' || !section.children) return null
+      const role = section.getAttribute?.('role')
+      if (role === 'tree' || role === 'group') return null
       for (const child of section.children) {
         const key = child.getAttribute?.('data-row-key')
         if (key && key.startsWith('workspace:')) return child
+        if (child.tagName === 'SPAN') {
+          for (const grand of child.children || []) {
+            const gKey = grand.getAttribute?.('data-row-key')
+            if (gKey && gKey.startsWith('workspace:')) return grand
+          }
+        }
       }
       return null
     }
@@ -832,17 +874,25 @@ window.__ModuleLoader__.load({
         if (typeof document === 'undefined') return
         injectStyle()
         const listArea = document.querySelector('[data-sidebar-list-area]')
+        const workspaceSlot = document.querySelector('[data-slot="sidebar.workspaces"]')
+        const mountParent = (workspaceSlot?.parentElement && workspaceSlot.parentElement !== document.body)
+          ? workspaceSlot.parentElement
+          : listArea
         let activeHost = hostElRef.current
-        if (listArea) {
+        if (listArea && mountParent) {
           if (!activeHost) {
-            activeHost = listArea.querySelector('[data-runtime-pinned-host]')
+            activeHost = mountParent.querySelector('[data-runtime-pinned-host]') || document.querySelector('[data-runtime-pinned-host]')
             if (!activeHost) {
               activeHost = document.createElement('div')
               activeHost.dataset.runtimePinnedHost = ''
             }
             hostElRef.current = activeHost
           }
-          if (activeHost.parentNode !== listArea || listArea.firstElementChild !== activeHost) {
+          if (workspaceSlot && mountParent === workspaceSlot.parentElement && typeof mountParent.insertBefore === 'function') {
+            if (activeHost.parentNode !== mountParent || activeHost.nextElementSibling !== workspaceSlot) {
+              mountParent.insertBefore(activeHost, workspaceSlot)
+            }
+          } else if (activeHost.parentNode !== listArea || listArea.firstElementChild !== activeHost) {
             listArea.prepend(activeHost)
           }
           if (hostEl !== activeHost) setHostEl(activeHost)
@@ -904,18 +954,29 @@ window.__ModuleLoader__.load({
         }
         const renderedWorkspaces = new Set()
         const renderedSessions = new Set()
-        for (const entry of panel.querySelectorAll('[data-runtime-pinned-entry]')) {
-          const [kind, id] = splitKey(entry.getAttribute('data-runtime-pinned-entry') || '')
+        const addRenderedKey = (entryKey) => {
+          const [kind, id] = splitKey(entryKey)
           if (kind === 'workspace' && id) renderedWorkspaces.add(id)
           else if (kind === 'session' && id) renderedSessions.add(id)
+        }
+        if (panel.getAttribute('data-runtime-pinned-collapsed') === 'true') {
+          const rawKeys = panel.getAttribute('data-runtime-pinned-keys') || ''
+          for (const key of rawKeys.split('\0')) { if (key) addRenderedKey(key) }
+        } else {
+          for (const entry of panel.querySelectorAll('[data-runtime-pinned-entry]')) {
+            addRenderedKey(entry.getAttribute('data-runtime-pinned-entry') || '')
+          }
         }
         for (const row of listArea.querySelectorAll('[data-row-key^="session:"]')) {
           if (activeHost.contains(row)) continue
           const id = (row.getAttribute('data-row-key') || '').slice('session:'.length)
+          const holder = rowContainer(row, listArea)
           if (renderedSessions.has(id)) {
-            if (row.getAttribute('data-runtime-pinned-hidden') !== 'session') row.setAttribute('data-runtime-pinned-hidden', 'session')
-          } else if (row.getAttribute('data-runtime-pinned-hidden') === 'session') {
-            row.removeAttribute('data-runtime-pinned-hidden')
+            if (holder.getAttribute('data-runtime-pinned-hidden') !== 'session') holder.setAttribute('data-runtime-pinned-hidden', 'session')
+            if (holder !== row && row.getAttribute('data-runtime-pinned-hidden') === 'session') row.removeAttribute('data-runtime-pinned-hidden')
+          } else {
+            if (holder.getAttribute('data-runtime-pinned-hidden') === 'session') holder.removeAttribute('data-runtime-pinned-hidden')
+            if (row.getAttribute('data-runtime-pinned-hidden') === 'session') row.removeAttribute('data-runtime-pinned-hidden')
           }
         }
         for (const row of listArea.querySelectorAll('[data-row-key^="workspace:"]')) {
@@ -1089,9 +1150,12 @@ window.__ModuleLoader__.load({
           markedSection = null
         }
       }
-      const isVisibleSection = (section, header) => {
+      const isVisibleSection = (section, header, listArea) => {
         if (!section || !header) return false
-        if (section.hasAttribute('data-runtime-pinned-hidden') || header.hasAttribute('data-runtime-pinned-hidden')) return false
+        const holder = rowContainer(header, listArea)
+        if (section.hasAttribute('data-runtime-pinned-hidden')
+          || header.hasAttribute('data-runtime-pinned-hidden')
+          || holder.hasAttribute('data-runtime-pinned-hidden')) return false
         if (typeof section.closest === 'function' && section.closest('[data-runtime-pinned-hidden]')) return false
         return true
       }
@@ -1100,7 +1164,7 @@ window.__ModuleLoader__.load({
           if (row.closest?.('[data-runtime-pinned-host]')) continue
           if (row.getAttribute('data-row-key') !== `workspace:${workspaceId}`) continue
           const section = sectionForWorkspaceRow(row, listArea)
-          if (isVisibleSection(section, row)) return section
+          if (isVisibleSection(section, row, listArea)) return section
         }
         return null
       }
@@ -1108,7 +1172,7 @@ window.__ModuleLoader__.load({
         let cursor = event.target instanceof Element ? event.target : event.target?.parentElement
         while (cursor && cursor !== listArea && cursor !== document.body) {
           const header = directWorkspaceHeader(cursor)
-          if (header && isVisibleSection(cursor, header)) {
+          if (header && isVisibleSection(cursor, header, listArea)) {
             const id = (header.getAttribute('data-row-key') || '').slice('workspace:'.length)
             if (id) {
               const rect = cursor.getBoundingClientRect()
@@ -1124,7 +1188,7 @@ window.__ModuleLoader__.load({
           const id = (row.getAttribute('data-row-key') || '').slice('workspace:'.length)
           if (!id) continue
           const section = sectionForWorkspaceRow(row, listArea)
-          if (!isVisibleSection(section, row)) continue
+          if (!isVisibleSection(section, row, listArea)) continue
           const rect = section.getBoundingClientRect()
           if (rect.height <= 0) continue
           candidates.push({ section, targetId: id, rect })
