@@ -3,306 +3,1238 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     const exports = {}
     const React = require('react')
+    let ReactDOM = null
+    try { ReactDOM = require('react-dom') } catch {}
     const h = React.createElement
-    const PINNED_STORAGE_KEY = 'dsh.tune.sidebar-pinned.v1'
 
-    const emptyState = () => ({ projects: [], order: [] })
+    const PINNED_STORAGE_KEY = 'dsh.tune.sidebar-pinned.v1'
+    const VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
+    const DEFAULT_WORKSPACE_DIRECTORY = 'default-workspace'
+    const SESSION_WATERMARK_BASE = 5
+    const SESSION_WATERMARK_STEP = 5
+    const PINNED_DRAG_MIME = 'application/x-dsh-sidebar-pinned'
+    const EMPTY_WORKSPACES = Object.freeze({ items: [], pinnedSessionIds: [], archivedSessionIds: [] })
+    const EMPTY_SESSIONS = Object.freeze({ ids: [], byId: {} })
+    const EMPTY_STATUS = new Map()
+
     const splitKey = (key) => {
-      const separator = key.indexOf(':')
-      return separator < 0 ? ['', key] : [key.slice(0, separator), key.slice(separator + 1)]
+      const separator = typeof key === 'string' ? key.indexOf(':') : -1
+      return separator < 0 ? ['', String(key || '')] : [key.slice(0, separator), key.slice(separator + 1)]
     }
-    const readState = () => {
-      try {
-        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(PINNED_STORAGE_KEY)
-        const value = raw ? JSON.parse(raw) : null
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return emptyState()
-        return {
-          projects: [...new Set(Array.isArray(value.projects) ? value.projects.filter(v => typeof v === 'string' && v) : [])],
-          order: [...new Set(Array.isArray(value.order) ? value.order.filter(v => typeof v === 'string' && v) : [])],
+
+    const emptyPinnedState = () => ({ projects: [], order: [], expanded: {} })
+
+    const normalizePinnedState = (raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyPinnedState()
+      const projects = Array.isArray(raw.projects)
+        ? [...new Set(raw.projects.filter(v => typeof v === 'string' && v.length > 0))]
+        : []
+      const order = Array.isArray(raw.order)
+        ? [...new Set(raw.order.filter(v => typeof v === 'string' && v.length > 0))]
+        : []
+      const expanded = {}
+      if (raw.expanded && typeof raw.expanded === 'object' && !Array.isArray(raw.expanded)) {
+        for (const [key, value] of Object.entries(raw.expanded)) {
+          if (typeof key === 'string' && key.length > 0 && typeof value === 'boolean') expanded[key] = value
         }
-      } catch { return emptyState() }
+      }
+      return { projects, order, expanded }
     }
-    const saveState = (state) => {
-      try { localStorage?.setItem(PINNED_STORAGE_KEY, JSON.stringify(state)) } catch {}
+
+    const sameArray = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
+    const sameRecord = (a, b) => {
+      const ka = Object.keys(a)
+      const kb = Object.keys(b)
+      return ka.length === kb.length && ka.every(k => a[k] === b[k])
     }
-    const pathSlash = (path) => String(path).replaceAll('\\', '/').replace(/\/+$/, '')
-    const pathNamespace = (path) => {
-      const value = pathSlash(path)
-      if (/^[A-Za-z]:\//.test(value)) return `drive:${value[0].toLowerCase()}`
-      if (value.startsWith('//')) return 'unc'
-      return 'posix'
+    const samePinnedState = (a, b) =>
+      sameArray(a.projects, b.projects) && sameArray(a.order, b.order) && sameRecord(a.expanded, b.expanded)
+
+    const reconcilePinnedOrder = (state, sessionIds, workspaceIds, options = {}) => {
+      const ready = options.ready !== false
+      const normalized = normalizePinnedState(state)
+      const validWorkspaceSet = new Set(Array.isArray(workspaceIds) ? workspaceIds : [])
+      const validSessionList = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).filter(id => typeof id === 'string' && id.length > 0))]
+      const projects = ready
+        ? normalized.projects.filter(id => validWorkspaceSet.has(id))
+        : [...normalized.projects]
+      const validKeys = new Set([
+        ...projects.map(id => `workspace:${id}`),
+        ...validSessionList.map(id => `session:${id}`),
+      ])
+      const order = ready
+        ? normalized.order.filter(key => validKeys.has(key))
+        : normalized.order.filter(key => key.startsWith('workspace:') || key.startsWith('session:'))
+      const known = new Set(order)
+      for (const id of projects) {
+        const key = `workspace:${id}`
+        if (!known.has(key)) { order.push(key); known.add(key) }
+      }
+      for (const id of validSessionList) {
+        const key = `session:${id}`
+        if (!known.has(key)) { order.push(key); known.add(key) }
+      }
+      const projectSet = new Set(projects)
+      const expanded = {}
+      for (const [id, value] of Object.entries(normalized.expanded)) {
+        if (!ready || projectSet.has(id)) expanded[id] = value
+      }
+      return { projects, order, expanded }
     }
-    const owningParent = (path, parents) => {
-      const child = pathSlash(path)
-      const namespace = pathNamespace(child)
-      let owner, length = -1
+
+    const toggleProjectState = (state, workspaceId) => {
+      const normalized = normalizePinnedState(state)
+      if (typeof workspaceId !== 'string' || workspaceId.length === 0) return normalized
+      const removing = normalized.projects.includes(workspaceId)
+      const projects = removing
+        ? normalized.projects.filter(id => id !== workspaceId)
+        : [...normalized.projects, workspaceId]
+      const key = `workspace:${workspaceId}`
+      const order = removing
+        ? normalized.order.filter(value => value !== key)
+        : [key, ...normalized.order.filter(value => value !== key)]
+      const expanded = { ...normalized.expanded }
+      if (removing) delete expanded[workspaceId]
+      else if (!(workspaceId in expanded)) expanded[workspaceId] = true
+      return { projects, order, expanded }
+    }
+
+    const toggleProjectExpandedState = (state, workspaceId) => {
+      const normalized = normalizePinnedState(state)
+      if (typeof workspaceId !== 'string' || workspaceId.length === 0) return normalized
+      const current = normalized.expanded[workspaceId] !== false
+      return { ...normalized, expanded: { ...normalized.expanded, [workspaceId]: !current } }
+    }
+
+    const reorderPinnedEntries = (order, sourceKey, targetKey, half = 'before') => {
+      if (!Array.isArray(order) || !sourceKey || !targetKey || sourceKey === targetKey) {
+        return Array.isArray(order) ? [...order] : []
+      }
+      const sourceIndex = order.indexOf(sourceKey)
+      const targetIndex = order.indexOf(targetKey)
+      if (sourceIndex < 0 || targetIndex < 0) return [...order]
+      const next = order.filter(key => key !== sourceKey)
+      const insertIndex = next.indexOf(targetKey) + (half === 'after' ? 1 : 0)
+      next.splice(insertIndex, 0, sourceKey)
+      return next
+    }
+
+    const projectVisibleSessions = (workspace, sessionById, options = {}) => {
+      const memberIds = Array.isArray(workspace?.sessionIds) ? workspace.sessionIds : []
+      const byId = sessionById && typeof sessionById === 'object' ? sessionById : {}
+      const pinned = new Set(Array.isArray(options.pinnedSessionIds) ? options.pinnedSessionIds : [])
+      const archived = new Set(Array.isArray(options.archivedSessionIds) ? options.archivedSessionIds : [])
+      const currentSessionId = options.currentSessionId
+      const orderBy = options.orderBy === 'manual' ? 'manual' : 'updated'
+      const manualOrder = Array.isArray(options.manualOrder) ? options.manualOrder : []
+      const visible = []
+      const visibleMap = new Map()
+      for (const id of memberIds) {
+        if (pinned.has(id) || archived.has(id)) continue
+        const summary = byId[id]
+        if (!summary || summary.origin === 'subagent') continue
+        if (summary.blank && summary.id !== currentSessionId) continue
+        visible.push(summary)
+        visibleMap.set(id, summary)
+      }
+      const byRecency = (list) => [...list].sort((a, b) => {
+        const delta = (b.updatedAt || 0) - (a.updatedAt || 0)
+        return delta !== 0 ? delta : (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0))
+      })
+      let ordered
+      if (orderBy === 'manual' && manualOrder.length > 0) {
+        const seen = new Set()
+        const saved = []
+        for (const id of manualOrder) {
+          const summary = visibleMap.get(id)
+          if (!summary || seen.has(id)) continue
+          seen.add(id); saved.push(summary)
+        }
+        ordered = [...saved, ...byRecency(visible.filter(s => !seen.has(s.id)))]
+      } else {
+        ordered = byRecency(visible)
+      }
+      const currentBlank = currentSessionId && visibleMap.get(currentSessionId)?.blank === true
+        ? visibleMap.get(currentSessionId)
+        : null
+      return currentBlank ? [currentBlank, ...ordered.filter(s => s.id !== currentBlank.id)] : ordered
+    }
+
+    const slashPath = (path) => {
+      const value = String(path ?? '')
+      const windowsLike = /^[A-Za-z]:[/\\]?/.test(value) || value.startsWith('\\\\') || value.startsWith('//')
+      const slashed = windowsLike ? value.replaceAll('\\', '/') : value
+      return slashed === '/' ? '/' : slashed.replace(/\/+$/, '')
+    }
+
+    const normalizePathInfo = (path) => {
+      const raw = slashPath(path)
+      if (/^[A-Za-z]:(?:\/|$)/.test(raw)) {
+        return { namespace: `drive:${raw[0].toLowerCase()}`, comparable: raw.toLowerCase() }
+      }
+      const wslMatch = /^\/\/(?:wsl\.localhost|wsl\$)\/([^/]+)(?:\/(.*))?$/i.exec(raw)
+      if (wslMatch) {
+        const distro = wslMatch[1].toLowerCase()
+        return { namespace: `wsl:${distro}`, comparable: `//wsl/${distro}${wslMatch[2] ? `/${wslMatch[2]}` : ''}` }
+      }
+      const uncMatch = /^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(raw)
+      if (uncMatch) {
+        const server = uncMatch[1].toLowerCase()
+        const share = uncMatch[2].toLowerCase()
+        return { namespace: `unc:${server}/${share}`, comparable: `//${server}/${share}${uncMatch[3] ? `/${uncMatch[3].toLowerCase()}` : ''}` }
+      }
+      const mntMatch = /^\/mnt\/([A-Za-z])(?:\/(.*))?$/.exec(raw)
+      if (mntMatch) {
+        const drive = mntMatch[1].toLowerCase()
+        return { namespace: `mnt:${drive}`, comparable: `/mnt/${drive}${mntMatch[2] ? `/${mntMatch[2].toLowerCase()}` : ''}` }
+      }
+      return { namespace: 'posix', comparable: raw }
+    }
+
+    const owningParentFolder = (path, parents) => {
+      const child = normalizePathInfo(path)
+      let owner
+      let length = -1
       for (const parent of parents) {
-        if (pathNamespace(parent) !== namespace) continue
-        const root = pathSlash(parent)
-        const left = namespace === 'posix' ? child : child.toLowerCase()
-        const right = namespace === 'posix' ? root : root.toLowerCase()
-        if (left !== right && left.startsWith(`${right}/`) && root.length > length) {
-          owner = parent; length = root.length
+        const root = normalizePathInfo(parent)
+        if (root.namespace !== child.namespace || child.comparable === root.comparable) continue
+        const prefix = root.comparable === '/' ? '/' : `${root.comparable}/`
+        if (child.comparable.startsWith(prefix) && root.comparable.length > length) {
+          owner = parent
+          length = root.comparable.length
         }
       }
       return owner
     }
-    const dropAnchor = (items, sourceId, targetId, half) => {
-      const source = items.find(item => item.workspaceId === sourceId)
-      const target = items.find(item => item.workspaceId === targetId)
-      if (!source || !target || sourceId === targetId) return undefined
-      const paths = items.map(item => item.path)
-      const owner = owningParent(source.path, paths)
-      if (owner !== owningParent(target.path, paths)) return undefined
-      const siblings = items.filter(item => owningParent(item.path, paths) === owner)
-      const targetIndex = siblings.findIndex(item => item.workspaceId === targetId)
-      return siblings[targetIndex + (half === 'after' ? 1 : 0)]?.workspaceId
-    }
-    const writeOrder = (state, ids, workspaceIds) => {
-      const valid = new Set([...workspaceIds.map(id => `workspace:${id}`), ...ids.map(id => `session:${id}`)])
-      const order = state.order.filter(key => valid.has(key))
-      const seen = new Set(order)
-      for (const id of state.projects) {
-        const key = `workspace:${id}`
-        if (valid.has(key) && !seen.has(key)) { order.push(key); seen.add(key) }
+
+    const buildOwnerMap = (workspaces, nested) => {
+      const ownerOf = new Map()
+      if (!nested) {
+        for (const item of workspaces) ownerOf.set(item.workspaceId, undefined)
+        return ownerOf
       }
-      for (const id of ids) {
-        const key = `session:${id}`
-        if (!seen.has(key)) { order.push(key); seen.add(key) }
+      const idByPath = new Map()
+      const paths = []
+      for (const item of workspaces) {
+        if (typeof item.path === 'string' && item.path.length > 0 && !idByPath.has(item.path)) {
+          idByPath.set(item.path, item.workspaceId)
+          paths.push(item.path)
+        }
       }
-      return { projects: state.projects.filter(id => workspaceIds.includes(id)), order }
+      for (const item of workspaces) {
+        const parentPath = typeof item.path === 'string' ? owningParentFolder(item.path, paths) : undefined
+        ownerOf.set(item.workspaceId, parentPath === undefined ? undefined : idByPath.get(parentPath))
+      }
+      return ownerOf
     }
 
+    const isDescendantOf = (workspaceId, ancestorId, ownerOf) => {
+      let cursor = ownerOf.get(workspaceId)
+      const seen = new Set()
+      while (cursor !== undefined && !seen.has(cursor)) {
+        if (cursor === ancestorId) return true
+        seen.add(cursor)
+        cursor = ownerOf.get(cursor)
+      }
+      return false
+    }
+
+    const workspaceDropPlan = (workspaces, sourceId, targetId, half = 'before', options = {}) => {
+      const items = Array.isArray(workspaces) ? workspaces : []
+      const nested = Boolean(options.nested)
+      const source = items.find(item => item.workspaceId === sourceId)
+      const rawTarget = items.find(item => item.workspaceId === targetId)
+      if (!source || !rawTarget || sourceId === targetId) return { valid: false, noOp: false }
+      const ownerOf = buildOwnerMap(items, nested)
+      const sourceOwner = ownerOf.get(sourceId)
+      let effectiveTargetId = targetId
+      if (nested && ownerOf.get(effectiveTargetId) !== sourceOwner) {
+        let cursor = ownerOf.get(effectiveTargetId)
+        const seen = new Set()
+        let matched
+        while (cursor !== undefined && !seen.has(cursor)) {
+          seen.add(cursor)
+          if (ownerOf.get(cursor) === sourceOwner) { matched = cursor; break }
+          cursor = ownerOf.get(cursor)
+        }
+        if (!matched || matched === sourceId) return { valid: false, noOp: false }
+        effectiveTargetId = matched
+      }
+      const siblings = items.filter(item => ownerOf.get(item.workspaceId) === sourceOwner)
+      const sourceIndex = siblings.findIndex(item => item.workspaceId === sourceId)
+      const targetIndex = siblings.findIndex(item => item.workspaceId === effectiveTargetId)
+      if (sourceIndex < 0 || targetIndex < 0) return { valid: false, noOp: false }
+      const insertSiblingIndex = half === 'after' ? targetIndex + 1 : targetIndex
+      if (insertSiblingIndex === sourceIndex || insertSiblingIndex === sourceIndex + 1) {
+        return { valid: true, noOp: true, targetId: effectiveTargetId, half }
+      }
+      let beforeWorkspaceId
+      if (half === 'before') {
+        beforeWorkspaceId = effectiveTargetId
+      } else if (siblings[targetIndex + 1]) {
+        beforeWorkspaceId = siblings[targetIndex + 1].workspaceId
+      } else if (sourceOwner === undefined) {
+        beforeWorkspaceId = undefined
+      } else {
+        const fullTargetIndex = items.findIndex(item => item.workspaceId === effectiveTargetId)
+        for (let i = fullTargetIndex + 1; i < items.length; i++) {
+          const candidateId = items[i].workspaceId
+          if (candidateId === sourceId || isDescendantOf(candidateId, effectiveTargetId, ownerOf)) continue
+          beforeWorkspaceId = candidateId
+          break
+        }
+      }
+      return { valid: true, noOp: false, targetId: effectiveTargetId, half, beforeWorkspaceId }
+    }
+
+    const readPinnedState = () => {
+      try {
+        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(PINNED_STORAGE_KEY)
+        return raw ? normalizePinnedState(JSON.parse(raw)) : emptyPinnedState()
+      } catch { return emptyPinnedState() }
+    }
+
+    const savePinnedState = (state) => {
+      try { localStorage?.setItem(PINNED_STORAGE_KEY, JSON.stringify(state)) } catch {}
+    }
+
+    const readViewState = () => {
+      const fallback = { groupBy: 'workspace', hasExplicitGroupBy: false, orderBy: 'updated', archivedFilter: 'default', sessionOrderByAccount: {} }
+      try {
+        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(VIEW_STORAGE_KEY)
+        if (!raw) return fallback
+        const parsed = JSON.parse(raw)
+        const data = parsed && typeof parsed === 'object' && parsed.state && typeof parsed.state === 'object' ? parsed.state : parsed
+        if (!data || typeof data !== 'object') return fallback
+        const validGroup = data.groupBy === 'workspace' || data.groupBy === 'workspace-tree' || data.groupBy === 'flat'
+        return {
+          groupBy: validGroup ? data.groupBy : 'workspace',
+          hasExplicitGroupBy: validGroup,
+          orderBy: data.orderBy === 'manual' ? 'manual' : 'updated',
+          archivedFilter: data.archivedFilter === 'show' || data.archivedFilter === 'only' ? data.archivedFilter : 'default',
+          sessionOrderByAccount: data.sessionOrderByAccount && typeof data.sessionOrderByAccount === 'object' ? data.sessionOrderByAccount : {},
+        }
+      } catch { return fallback }
+    }
+
+    const createPinStore = () => {
+      let state = readPinnedState()
+      const listeners = new Set()
+      const commit = (next, persist = true) => {
+        if (samePinnedState(state, next)) return state
+        state = next
+        if (persist) savePinnedState(state)
+        for (const listener of listeners) {
+          try { listener() } catch {}
+        }
+        return state
+      }
+      return {
+        getSnapshot: () => state,
+        subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+        syncFromStorage: () => commit(readPinnedState(), false),
+        toggleProject: (workspaceId) => commit(toggleProjectState(state, workspaceId)),
+        toggleProjectExpanded: (workspaceId) => commit(toggleProjectExpandedState(state, workspaceId)),
+        setProjectExpanded: (workspaceId, value) => {
+          if (typeof workspaceId !== 'string' || !workspaceId) return state
+          const nextValue = Boolean(value)
+          if (state.expanded[workspaceId] === nextValue) return state
+          return commit({ ...state, expanded: { ...state.expanded, [workspaceId]: nextValue } })
+        },
+        reconcile: (sessionIds, workspaceIds, ready) => commit(reconcilePinnedOrder(state, sessionIds, workspaceIds, { ready })),
+        moveEntry: (sourceKey, targetKey, half, sessionIds, workspaceIds, ready) => {
+          const base = reconcilePinnedOrder(state, sessionIds, workspaceIds, { ready })
+          const order = reorderPinnedEntries(base.order, sourceKey, targetKey, half)
+          return commit({ projects: base.projects, order, expanded: base.expanded })
+        },
+      }
+    }
+
+    const getLocaleSource = (ctx) => ctx?.get?.('locale') || ctx?.locale || null
+    const getLocaleId = (snapshot) => {
+      if (typeof snapshot === 'string') return snapshot
+      if (snapshot && typeof snapshot.active === 'string') return snapshot.active
+      return typeof navigator !== 'undefined' && typeof navigator.language === 'string' ? navigator.language : 'en'
+    }
+    const copyForLocale = (localeId) => {
+      const zh = String(localeId || '').toLowerCase().startsWith('zh')
+      return zh
+        ? {
+          heading: '置顶',
+          pinProject: '置顶项目',
+          unpinProject: '取消置顶项目',
+          pinSession: '置顶会话',
+          unpinSession: '取消置顶会话',
+          newSession: '新建对话',
+          defaultWorkspace: '默认工作区',
+          newSessionTitle: '新对话',
+          untitledSession: '未命名对话',
+          showMore: (n) => `展开其余 ${n} 条`,
+          collapse: '收起',
+        }
+        : {
+          heading: 'Pinned',
+          pinProject: 'Pin project',
+          unpinProject: 'Unpin project',
+          pinSession: 'Pin session',
+          unpinSession: 'Unpin session',
+          newSession: 'New session',
+          defaultWorkspace: 'Default workspace',
+          newSessionTitle: 'New session',
+          untitledSession: 'Untitled session',
+          showMore: (n) => `Show ${n} more`,
+          collapse: 'Show less',
+        }
+    }
+
+    const PIN_OUTLINE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M9.8 2.2 13.8 6.2 12.6 7.4 11.7 6.9 9 9.6 9.3 11.6 8.2 12.7 5.7 10.2 2.8 13.1 2.1 12.4 5 9.5 2.5 7 3.6 5.9 5.6 6.2 8.3 3.5 7.8 2.6 9.8 2.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+    const PIN_FILLED_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M9.8 2.2 13.8 6.2 12.6 7.4 11.7 6.9 9 9.6 9.3 11.6 8.2 12.7 5.7 10.2 2.8 13.1 2.1 12.4 5 9.5 2.5 7 3.6 5.9 5.6 6.2 8.3 3.5 7.8 2.6 9.8 2.2Z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>'
+
+    const IconPin = ({ filled, size = 14 }) => h('svg', {
+      width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+    }, h('path', {
+      d: 'M9.8 2.2 13.8 6.2 12.6 7.4 11.7 6.9 9 9.6 9.3 11.6 8.2 12.7 5.7 10.2 2.8 13.1 2.1 12.4 5 9.5 2.5 7 3.6 5.9 5.6 6.2 8.3 3.5 7.8 2.6 9.8 2.2Z',
+      fill: filled ? 'currentColor' : 'none',
+      stroke: 'currentColor',
+      strokeWidth: filled ? 1.1 : 1.3,
+      strokeLinejoin: 'round',
+    }))
+
+    const IconFolder = ({ open }) => h('svg', {
+      width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+    }, open
+      ? h('path', {
+        d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3H6.2L7.5 4.5H12.5A1.5 1.5 0 0 1 14 6V6.6H3.6L2.4 11.8A1 1 0 0 1 2 11V4.5ZM3.6 7.6H14.2L13 12A1.2 1.2 0 0 1 11.8 13H3.2A1 1 0 0 1 2.2 11.8L3.6 7.6Z',
+        stroke: 'currentColor', strokeWidth: 1.25, strokeLinejoin: 'round',
+      })
+      : h('path', {
+        d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3H6.3L7.6 4.5H12.5A1.5 1.5 0 0 1 14 6V11.5A1.5 1.5 0 0 1 12.5 13H3.5A1.5 1.5 0 0 1 2 11.5V4.5Z',
+        stroke: 'currentColor', strokeWidth: 1.25, strokeLinejoin: 'round',
+      }))
+
+    const IconChevron = ({ open }) => h('svg', {
+      width: 10, height: 10, viewBox: '0 0 10 10', fill: 'none', 'aria-hidden': 'true',
+      style: { transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms ease' },
+    }, h('path', { d: 'M3 2L7.5 5L3 8V2Z', fill: 'currentColor' }))
+
+    const IconPlus = () => h('svg', {
+      width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+    }, h('path', {
+      d: 'M8 3.2V12.8M3.2 8H12.8', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
+    }))
+
     const injectStyle = () => {
-      if (typeof document === 'undefined' || document.querySelector('[data-runtime-tuning-pinned-css]')) return
+      if (typeof document === 'undefined' || !document.head || document.querySelector('[data-runtime-tuning-pinned-css]')) return
       const style = document.createElement('style')
       style.dataset.runtimeTuningPinnedCss = ''
       style.textContent = [
-        '[data-runtime-pinned-panel]{position:absolute;z-index:2;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:6px 8px 8px;color:var(--dsw-alias-label-primary);background:var(--dsw-specific-sidebar-fill);border-bottom:1px solid var(--dsw-alias-border-l3);overflow:hidden}',
-        '[data-runtime-pinned-item]{display:flex;align-items:center;min-width:0;gap:6px;padding:4px 6px;border-radius:var(--dsw-radius-sm);color:inherit;font:inherit;text-align:left;background:transparent;border:0;cursor:pointer}',
-        '[data-runtime-pinned-item]:hover{background:var(--dsw-alias-fill-tsp-white-l2)}',
-        '[data-runtime-pinned-label]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-        '[data-runtime-pinned-child]{padding-left:24px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
-        '[data-runtime-pinned-unpin]{margin-left:auto;opacity:.65;border:0;background:transparent;color:inherit;cursor:pointer}',
+        '[data-runtime-pinned-host]{display:block;width:100%;box-sizing:border-box}',
+        '[data-runtime-pinned-panel]{display:flex;flex-direction:column;gap:2px;padding:0 0 8px;margin:0 0 6px;border-bottom:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.2));color:var(--dsw-alias-label-primary,inherit);box-sizing:border-box}',
+        '[data-runtime-pinned-heading]{display:flex;align-items:center;height:24px;padding:0 8px 0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,4px));font-size:12px;line-height:16px;font-weight:500;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8));user-select:none}',
+        '[data-runtime-pinned-entry]{position:relative;display:flex;flex-direction:column;gap:2px}',
+        '[data-runtime-pinned-row]{display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap,8px);height:32px;min-width:0;border:0;border-inline:var(--dsh-sidebar-paint-inset,4px) solid transparent;border-radius:var(--dsw-radius-md,8px);background:transparent;background-clip:padding-box;box-sizing:border-box;padding:0 8px;padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,4px));color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:20px;cursor:pointer;user-select:none}',
+        '[data-runtime-pinned-row]:hover,[data-runtime-pinned-row][data-selected="true"]{background-color:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}',
+        '[data-runtime-pinned-row][data-archived="true"]{opacity:.6}',
+        '[data-runtime-pinned-row][data-dragging="true"]{opacity:.45}',
+        '[data-runtime-pinned-slot]{flex:none;width:16px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.75))}',
+        '[data-runtime-pinned-slot][data-active="true"]{color:var(--dsw-alias-state-business-primary,#3b82f6)}',
+        '[data-runtime-pinned-row][data-kind="workspace"] [data-runtime-pinned-chevron]{display:none}',
+        '@media(hover:hover){[data-runtime-pinned-row][data-kind="workspace"]:hover [data-runtime-pinned-folder]{display:none}[data-runtime-pinned-row][data-kind="workspace"]:hover [data-runtime-pinned-chevron]{display:inline-flex}}',
+        '[data-runtime-pinned-title]{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '[data-runtime-pinned-badge]{flex:none;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8))}',
+        '[data-runtime-pinned-actions]{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:auto}',
+        '@media(hover:hover){[data-runtime-pinned-row] [data-runtime-pinned-actions]{display:none}[data-runtime-pinned-row]:hover [data-runtime-pinned-actions],[data-runtime-pinned-row]:focus-within [data-runtime-pinned-actions]{display:inline-flex}[data-runtime-pinned-row]:hover [data-runtime-pinned-badge]{display:none}}',
+        '[data-runtime-pinned-btn],[data-runtime-pinned-project-button]{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}',
+        '[data-runtime-pinned-btn]:hover,[data-runtime-pinned-project-button]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary,inherit)}',
+        '[data-runtime-pinned-project-button][data-pinned="true"]{color:var(--dsw-alias-state-business-primary,#3b82f6)}',
+        '[data-runtime-pinned-children]{display:flex;flex-direction:column;gap:2px}',
+        '[data-runtime-pinned-row][data-child="true"]{padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,4px) + 12px)}',
+        '[data-runtime-pinned-overflow]{width:100%;height:28px;border:0;border-radius:var(--dsw-radius-sm,6px);padding:0 8px 0 calc(var(--dsh-sidebar-row-padding,12px) + 28px);background:transparent;cursor:pointer;text-align:left;font-size:12px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8))}',
+        '[data-runtime-pinned-overflow]:hover{color:var(--dsw-alias-label-secondary,inherit)}',
+        '[data-runtime-pinned-dot]{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-business-primary,#3b82f6)}',
+        '[data-runtime-pinned-dot][data-state="running"]{animation:dsh-tune-pin-pulse 1.4s ease-in-out infinite}',
+        '[data-runtime-pinned-dot][data-state="pending"]{background:var(--dsw-alias-state-warning-primary,#f59e0b)}',
+        '@keyframes dsh-tune-pin-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.85)}}',
         '[data-runtime-pinned-hidden]{display:none!important}',
-        '[data-runtime-pinned-project-button]{margin-left:auto;opacity:.65;border:0;background:transparent;color:inherit;cursor:pointer}',
+        '[data-runtime-pinned-drop="before"]::before,[data-runtime-pinned-drop="after"]::after,[data-runtime-workspace-drop="before"]::before,[data-runtime-workspace-drop="after"]::after{content:"";position:absolute;z-index:2;left:0;right:0;height:12px;pointer-events:none;background:linear-gradient(55deg,transparent calc(50% - 1px),var(--dsw-alias-state-business-primary,#3b82f6) calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px)) 0 0/5px 7px no-repeat,linear-gradient(125deg,transparent calc(50% - 1px),var(--dsw-alias-state-business-primary,#3b82f6) calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px)) 0 5px/5px 7px no-repeat,linear-gradient(var(--dsw-alias-state-business-primary,#3b82f6) 0 0) 4px 5px/calc(100% - 4px) 2px no-repeat}',
+        '[data-runtime-pinned-drop="before"]::before{top:-6px}[data-runtime-pinned-drop="after"]::after{bottom:-6px}',
+        '[data-runtime-workspace-drop="before"]::before{top:-8px}[data-runtime-workspace-drop="after"]::after{bottom:-8px}',
       ].join('')
       document.head.appendChild(style)
     }
 
-    function PinnedPanel({ useWorkspaces, useSessions, openSession, toggleSession }) {
-      const workspaces = (typeof useWorkspaces === 'function' ? useWorkspaces(snapshot => snapshot) : null) || { items: [], pinnedSessionIds: [] }
-      const sessions = (typeof useSessions === 'function' ? useSessions(snapshot => snapshot) : null) || { byId: {} }
-      const [state, setState] = React.useState(readState)
-      const stateRef = React.useRef(state)
-      const panelRef = React.useRef(null)
-      stateRef.current = state
-      const pinnedSessions = Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
-      const workspaceItems = Array.isArray(workspaces.items) ? workspaces.items : []
-      const workspaceIds = workspaceItems.map(item => item.workspaceId)
-      const nextState = writeOrder(state, pinnedSessions, workspaceIds)
-      const entries = nextState.order.filter(key => {
-        const [kind, id] = splitKey(key)
-        return (kind === 'workspace' && nextState.projects.includes(id))
-          || (kind === 'session' && pinnedSessions.includes(id))
-      })
-      const workspaceById = new Map(workspaceItems.map(item => [item.workspaceId, item]))
-      const sessionById = sessions && sessions.byId && typeof sessions.byId === 'object' ? sessions.byId : {}
-      const pinnedProjects = nextState.projects.map(id => workspaceById.get(id)).filter(Boolean)
-      const hasPinnedEntries = pinnedProjects.length > 0 || pinnedSessions.length > 0
-      const projectKey = nextState.projects.join('\0')
-      const orderKey = nextState.order.join('\0')
-      const sessionKey = pinnedSessions.join('\0')
-
-      const persist = (updated) => { stateRef.current = updated; setState(updated); saveState(updated) }
+    const useObservable = (source, fallback) => {
+      if (typeof React.useSyncExternalStore === 'function') {
+        const subscribe = typeof React.useCallback === 'function'
+          ? React.useCallback(
+            (listener) => (source && typeof source.subscribe === 'function' ? source.subscribe(listener) : () => {}),
+            [source],
+          )
+          : (listener) => (source && typeof source.subscribe === 'function' ? source.subscribe(listener) : () => {})
+        const getSnapshot = () => (source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : fallback)
+        return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+      }
+      const read = () => (source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : fallback)
+      const [value, setValue] = React.useState(read)
       React.useEffect(() => {
-        if (nextState.projects.length !== state.projects.length || nextState.order.length !== state.order.length) {
-          stateRef.current = nextState
-          setState(nextState)
-          saveState(nextState)
+        if (!source || typeof source.subscribe !== 'function') return undefined
+        setValue(read())
+        return source.subscribe(() => setValue(read()))
+      }, [source])
+      return value
+    }
+
+    const sessionStateKind = (summary, status) => {
+      if (status?.pendingInteraction) return 'pending'
+      if (status?.running === true || (status?.running === undefined && summary?.running === true)) return 'running'
+      if (status?.completionUnread) return 'unread'
+      return 'idle'
+    }
+
+    const workspaceDisplayTitle = (workspace, t) => {
+      if (!workspace) return ''
+      if (workspace.title === DEFAULT_WORKSPACE_DIRECTORY) return t.defaultWorkspace
+      return workspace.title || workspace.workspaceId
+    }
+
+    const watermarkSlice = (rows, limit, currentSessionId) => {
+      if (rows.length <= limit) return { rows, hiddenCount: 0 }
+      const sliced = rows.slice(0, limit)
+      if (currentSessionId && !sliced.some(r => r.id === currentSessionId)) {
+        const active = rows.find(r => r.id === currentSessionId)
+        if (active) sliced.push(active)
+      }
+      return { rows: sliced, hiddenCount: Math.max(0, rows.length - sliced.length) }
+    }
+
+    function PinnedSection({
+      panelRef, entries, pinnedState, workspaceById, workspaceBySessionId, sessionById,
+      pinnedSessions, archivedSessions, currentSessionId, statusMap, viewState, t,
+      openSession, startSession, toggleSession, toggleProject, toggleProjectExpanded,
+      setProjectExpanded, moveEntry, getTriggerProps,
+    }) {
+      const [watermarks, setWatermarks] = React.useState({})
+      const [dragOver, setDragOver] = React.useState(null)
+      const [dragSource, setDragSource] = React.useState(null)
+      const dragSourceRef = React.useRef(null)
+      const archivedSet = new Set(archivedSessions)
+      const activeArchivedFilter = viewState.archivedFilter === 'show' ? [] : archivedSessions
+
+      const beginDrag = (event, key) => {
+        event.stopPropagation()
+        dragSourceRef.current = key
+        setDragSource(key)
+        setDragOver(null)
+        try {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData(PINNED_DRAG_MIME, key)
+          event.dataTransfer.setData('text/plain', key)
+        } catch {}
+      }
+      const endDrag = () => {
+        dragSourceRef.current = null
+        setDragSource(null)
+        setDragOver(null)
+      }
+      const computeHalf = (event) => {
+        const rect = event.currentTarget?.getBoundingClientRect?.()
+        if (!rect || rect.height <= 0) return 'before'
+        return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      }
+      const handleDragOver = (event, targetKey) => {
+        const sourceKey = dragSourceRef.current
+        if (!sourceKey) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (sourceKey === targetKey) {
+          if (dragOver !== null) setDragOver(null)
+          return
         }
-      }, [nextState.projects.length, nextState.order.length, state.projects.length, state.order.length])
-      const toggleProject = (workspaceId) => {
-        const projects = nextState.projects.includes(workspaceId)
-          ? nextState.projects.filter(id => id !== workspaceId)
-          : [...nextState.projects, workspaceId]
-        const key = `workspace:${workspaceId}`
-        const order = projects.includes(workspaceId)
-          ? [...nextState.order.filter(value => value !== key), key]
-          : nextState.order.filter(value => value !== key)
-        persist({ projects, order })
+        const half = computeHalf(event)
+        try { event.dataTransfer.dropEffect = 'move' } catch {}
+        if (!dragOver || dragOver.key !== targetKey || dragOver.half !== half) {
+          setDragOver({ key: targetKey, half })
+        }
       }
-      const moveEntry = (source, target) => {
-        if (!source || !target || source === target) return
-        const order = nextState.order.filter(key => key !== source)
-        const index = order.indexOf(target)
-        order.splice(index < 0 ? order.length : index, 0, source)
-        persist({ projects: nextState.projects, order })
+      const handleDrop = (event, targetKey) => {
+        const sourceKey = dragSourceRef.current || (() => {
+          try { return event.dataTransfer.getData(PINNED_DRAG_MIME) } catch { return '' }
+        })()
+        if (!sourceKey) return
+        event.preventDefault()
+        event.stopPropagation()
+        const half = computeHalf(event)
+        endDrag()
+        if (sourceKey !== targetKey) moveEntry(sourceKey, targetKey, half)
       }
 
+      return h('div', {
+        ref: panelRef,
+        'data-runtime-pinned-panel': '',
+        role: 'region',
+        'aria-label': t.heading,
+        onDragLeave: (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setDragOver(null)
+        },
+      },
+      h('div', { 'data-runtime-pinned-heading': '' }, t.heading),
+      entries.map(key => {
+        const [kind, id] = splitKey(key)
+        const dropHalf = dragOver && dragOver.key === key ? dragOver.half : undefined
+        if (kind === 'workspace') {
+          const workspace = workspaceById.get(id)
+          if (!workspace) return null
+          const label = workspaceDisplayTitle(workspace, t)
+          const expanded = pinnedState.expanded[id] !== false
+          const allSessions = projectVisibleSessions(workspace, sessionById, {
+            pinnedSessionIds: pinnedSessions,
+            archivedSessionIds: activeArchivedFilter,
+            currentSessionId,
+            orderBy: viewState.orderBy,
+            manualOrder: viewState.sessionOrderByAccount[id],
+          })
+          const containsCurrent = allSessions.some(s => s.id === currentSessionId)
+          const limit = watermarks[id] ?? SESSION_WATERMARK_BASE
+          const { rows: visibleRows, hiddenCount } = watermarkSlice(allSessions, limit, currentSessionId)
+          const canCollapse = limit > SESSION_WATERMARK_BASE && allSessions.length > SESSION_WATERMARK_BASE
+          const menuProps = getTriggerProps({
+            kind: 'workspace',
+            value: { workspaceId: id, path: workspace.path || '', displayTitle: label },
+          })
+          return h('div', {
+            key,
+            'data-runtime-pinned-entry': key,
+            'data-runtime-pinned-drop': dropHalf,
+            onDragOver: (event) => handleDragOver(event, key),
+            onDrop: (event) => handleDrop(event, key),
+          },
+          h('div', {
+            ...menuProps,
+            'data-runtime-pinned-row': '',
+            'data-kind': 'workspace',
+            'data-dragging': dragSource === key ? 'true' : undefined,
+            role: 'treeitem',
+            'aria-expanded': expanded,
+            draggable: true,
+            onClick: () => toggleProjectExpanded(id),
+            onDragStart: (event) => beginDrag(event, key),
+            onDragEnd: endDrag,
+          },
+          h('span', { 'data-runtime-pinned-slot': '', 'data-runtime-pinned-folder': '', 'data-active': containsCurrent ? 'true' : undefined }, h(IconFolder, { open: expanded })),
+          h('span', { 'data-runtime-pinned-slot': '', 'data-runtime-pinned-chevron': '' }, h(IconChevron, { open: expanded })),
+          h('span', { 'data-runtime-pinned-title': '' }, label),
+          h('span', { 'data-runtime-pinned-actions': '' },
+            h('button', {
+              type: 'button', 'data-runtime-pinned-btn': '', title: t.newSession, 'aria-label': t.newSession,
+              onClick: (event) => { event.stopPropagation(); setProjectExpanded(id, true); startSession(id) },
+            }, h(IconPlus)),
+            h('button', {
+              type: 'button', 'data-runtime-pinned-btn': '', title: t.unpinProject, 'aria-label': t.unpinProject,
+              onClick: (event) => { event.stopPropagation(); toggleProject(id) },
+            }, h(IconPin, { filled: true })))),
+          expanded && visibleRows.length > 0 && h('div', { 'data-runtime-pinned-children': '' },
+            visibleRows.map(summary => {
+              const title = summary.blank ? t.newSessionTitle : (summary.displayTitle || summary.title || t.untitledSession)
+              const selected = summary.id === currentSessionId
+              const archived = archivedSet.has(summary.id)
+              const stateKind = archived ? 'idle' : sessionStateKind(summary, statusMap?.get?.(summary.id))
+              const sessionMenuProps = summary.blank ? {} : getTriggerProps({
+                kind: 'session', value: { sessionId: summary.id, displayTitle: summary.displayTitle || summary.title || '' },
+              })
+              return h('div', {
+                ...sessionMenuProps,
+                key: `child:${summary.id}`,
+                'data-runtime-pinned-row': '',
+                'data-kind': 'session',
+                'data-child': 'true',
+                'data-selected': selected ? 'true' : undefined,
+                'data-archived': archived ? 'true' : undefined,
+                role: 'treeitem',
+                'aria-selected': selected,
+                onClick: () => { if (!archived) openSession(summary.id) },
+              },
+              h('span', { 'data-runtime-pinned-slot': '' }, stateKind !== 'idle' && h('span', { 'data-runtime-pinned-dot': '', 'data-state': stateKind })),
+              h('span', { 'data-runtime-pinned-title': '' }, title),
+              !archived && !summary.blank && h('span', { 'data-runtime-pinned-actions': '' },
+                h('button', {
+                  type: 'button', 'data-runtime-pinned-btn': '', title: t.pinSession, 'aria-label': t.pinSession,
+                  onClick: (event) => { event.stopPropagation(); toggleSession(summary.id) },
+                }, h(IconPin, { filled: false }))))
+            }),
+            (hiddenCount > 0 || canCollapse) && h('button', {
+              type: 'button', 'data-runtime-pinned-overflow': '',
+              onClick: () => setWatermarks(prev => ({
+                ...prev,
+                [id]: hiddenCount > 0 ? (prev[id] ?? SESSION_WATERMARK_BASE) + SESSION_WATERMARK_STEP : SESSION_WATERMARK_BASE,
+              })),
+            }, hiddenCount > 0 ? t.showMore(hiddenCount) : t.collapse)))
+        }
+
+        const summary = sessionById[id]
+        const archived = archivedSet.has(id)
+        if (archived && viewState.archivedFilter !== 'show') return null
+        const title = summary?.blank ? t.newSessionTitle : (summary?.displayTitle || summary?.title || id)
+        const selected = id === currentSessionId
+        const ownerWorkspace = workspaceBySessionId.get(id)
+        const ownerLabel = ownerWorkspace ? workspaceDisplayTitle(ownerWorkspace, t) : ''
+        const stateKind = archived ? 'idle' : sessionStateKind(summary, statusMap?.get?.(id))
+        const menuProps = summary?.blank ? {} : getTriggerProps({
+          kind: 'session', value: { sessionId: id, displayTitle: summary?.displayTitle || summary?.title || '' },
+        })
+        return h('div', {
+          key,
+          'data-runtime-pinned-entry': key,
+          'data-runtime-pinned-drop': dropHalf,
+          onDragOver: (event) => handleDragOver(event, key),
+          onDrop: (event) => handleDrop(event, key),
+        },
+        h('div', {
+          ...menuProps,
+          'data-runtime-pinned-row': '',
+          'data-kind': 'session',
+          'data-selected': selected ? 'true' : undefined,
+          'data-archived': archived ? 'true' : undefined,
+          'data-dragging': dragSource === key ? 'true' : undefined,
+          role: 'treeitem',
+          'aria-selected': selected,
+          draggable: true,
+          onClick: () => { if (!archived) openSession(id) },
+          onDragStart: (event) => beginDrag(event, key),
+          onDragEnd: endDrag,
+        },
+        h('span', { 'data-runtime-pinned-slot': '' }, stateKind !== 'idle'
+          ? h('span', { 'data-runtime-pinned-dot': '', 'data-state': stateKind })
+          : h(IconPin, { filled: true, size: 12 })),
+        h('span', { 'data-runtime-pinned-title': '' }, title),
+        ownerLabel && h('span', { 'data-runtime-pinned-badge': '', title: ownerLabel }, ownerLabel),
+        h('span', { 'data-runtime-pinned-actions': '' },
+          h('button', {
+            type: 'button', 'data-runtime-pinned-btn': '', title: t.unpinSession, 'aria-label': t.unpinSession,
+            onClick: (event) => { event.stopPropagation(); toggleSession(id) },
+          }, h(IconPin, { filled: true })))))
+      }))
+    }
+
+    const sectionForWorkspaceRow = (row, listArea) => {
+      const parent = row?.parentElement
+      if (!parent || parent === listArea || parent === document.body) return null
+      return parent
+    }
+
+    const directWorkspaceHeader = (section) => {
+      if (!section || !section.children) return null
+      for (const child of section.children) {
+        const key = child.getAttribute?.('data-row-key')
+        if (key && key.startsWith('workspace:')) return child
+      }
+      return null
+    }
+
+    const isListWide = (listArea, hostEl) => {
+      if (!listArea) return false
+      const root = listArea.parentElement
+      if (root && typeof root.className === 'string' && /(?:^|\s|_)rail(?:\s|_|$)/.test(root.className)) return false
+      for (const child of listArea.children || []) {
+        if (child !== hostEl) return true
+      }
+      return false
+    }
+
+    const isSearchActive = () => {
+      if (typeof document === 'undefined') return false
+      const input = document.querySelector('[data-sidebar-workspace-header] input')
+      return Boolean(input && typeof input.value === 'string' && input.value.trim().length > 0)
+    }
+
+    const hasUnpinnedNestedChild = (section, renderedWorkspaces) => {
+      for (const child of section.children || []) {
+        if (child.getAttribute?.('role') !== 'group') continue
+        for (const desc of child.querySelectorAll?.('[data-row-key^="workspace:"]') || []) {
+          const id = (desc.getAttribute('data-row-key') || '').slice('workspace:'.length)
+          if (id && !renderedWorkspaces.has(id)) return true
+        }
+      }
+      return false
+    }
+
+    const clearAllHidden = () => {
+      if (typeof document === 'undefined') return
+      for (const node of document.querySelectorAll('[data-runtime-pinned-hidden]')) {
+        node.removeAttribute('data-runtime-pinned-hidden')
+      }
+    }
+
+    function PinnedPortalHost({
+      pinStore, workspacesSource, sessionsSource, statusSource, localeSource,
+      openSession, startSession, toggleSession, useContextMenu,
+    }) {
+      const pinnedState = useObservable(pinStore, emptyPinnedState())
+      const workspaces = useObservable(workspacesSource, EMPTY_WORKSPACES) || EMPTY_WORKSPACES
+      const sessions = useObservable(sessionsSource, EMPTY_SESSIONS) || EMPTY_SESSIONS
+      const statusMap = useObservable(statusSource, EMPTY_STATUS) || EMPTY_STATUS
+      const localeSnap = useObservable(localeSource, null)
+      const contextMenuApi = typeof useContextMenu === 'function' ? useContextMenu() : null
+      const getTriggerProps = (target) => (
+        contextMenuApi && typeof contextMenuApi.getTriggerProps === 'function'
+          ? (contextMenuApi.getTriggerProps(target) || {})
+          : {}
+      )
+
+      const t = copyForLocale(getLocaleId(localeSnap))
+      const panelRef = React.useRef(null)
+      const [hostEl, setHostEl] = React.useState(null)
+      const [env, setEnv] = React.useState(() => ({
+        isWide: false,
+        isSearching: false,
+        viewState: readViewState(),
+        viewKey: '',
+      }))
+
+      const workspaceItems = Array.isArray(workspaces.items) ? workspaces.items : []
+      const pinnedSessions = Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
+      const archivedSessions = Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []
+      const workspaceReady = (workspaces.phase === undefined || workspaces.phase === 'ready') && workspaces.streamState !== 'loading'
+      const workspaceIds = workspaceItems.map(item => item.workspaceId)
+      const sessionById = sessions && sessions.byId && typeof sessions.byId === 'object' ? sessions.byId : {}
+      const workspaceById = new Map(workspaceItems.map(item => [item.workspaceId, item]))
+      const workspaceBySessionId = new Map()
+      for (const item of workspaceItems) {
+        for (const sid of item.sessionIds || []) workspaceBySessionId.set(sid, item)
+      }
+      const currentSessionId = Object.values(sessionById).find(s => (s?.retainedBy?.mainView ?? 0) > 0)?.id
+
+      const effective = reconcilePinnedOrder(pinnedState, pinnedSessions, workspaceIds, { ready: workspaceReady })
+      const archivedSet = new Set(archivedSessions)
+      const visibleEntries = effective.order.filter(key => {
+        const [kind, id] = splitKey(key)
+        if (kind === 'workspace') return workspaceById.has(id) && effective.projects.includes(id)
+        if (kind === 'session') {
+          if (!pinnedSessions.includes(id)) return false
+          if (archivedSet.has(id) && env.viewState.archivedFilter !== 'show') return false
+          return true
+        }
+        return false
+      })
+      const canPortal = Boolean(ReactDOM && typeof ReactDOM.createPortal === 'function' && hostEl)
+      const shouldShowPanel = canPortal && env.isWide && !env.isSearching
+        && env.viewState.archivedFilter !== 'only' && visibleEntries.length > 0
+
       React.useEffect(() => {
+        if (!workspaceReady) return
+        pinStore.reconcile(pinnedSessions, workspaceIds, true)
+      }, [pinStore, workspaceReady, pinnedSessions.join('\0'), workspaceIds.join('\0')])
+
+      const syncRef = React.useRef(null)
+      syncRef.current = () => {
+        if (typeof document === 'undefined') return
         injectStyle()
-        const sync = () => {
-          const pinned = new Set(workspaces.pinnedSessionIds)
-          for (const row of document.querySelectorAll('[data-row-key^="session:"]')) {
-            const id = row.getAttribute('data-row-key').slice('session:'.length)
-            row.toggleAttribute('data-runtime-pinned-hidden', pinned.has(id))
+        const listArea = document.querySelector('[data-sidebar-list-area]')
+        let activeHost = hostEl
+        if (listArea) {
+          if (!activeHost) {
+            activeHost = document.createElement('div')
+            activeHost.dataset.runtimePinnedHost = ''
+            setHostEl(activeHost)
           }
-          for (const row of document.querySelectorAll('[data-row-key^="workspace:"]')) {
-            const id = row.getAttribute('data-row-key').slice('workspace:'.length)
-            if (!workspaceById.has(id)) continue
+          if (activeHost.parentNode !== listArea || listArea.firstElementChild !== activeHost) {
+            listArea.prepend(activeHost)
+          }
+        }
+        const nextView = readViewState()
+        const nextViewKey = JSON.stringify([nextView.groupBy, nextView.orderBy, nextView.archivedFilter, nextView.sessionOrderByAccount])
+        const nextWide = isListWide(listArea, activeHost)
+        const nextSearching = isSearchActive()
+        setEnv(prev => (
+          prev.isWide === nextWide && prev.isSearching === nextSearching && prev.viewKey === nextViewKey
+            ? prev
+            : { isWide: nextWide, isSearching: nextSearching, viewState: nextView, viewKey: nextViewKey }
+        ))
+
+        if (listArea) {
+          const pinnedProjectSet = new Set(effective.projects)
+          for (const row of listArea.querySelectorAll('[data-row-key^="workspace:"]')) {
+            if (activeHost && activeHost.contains(row)) continue
+            const id = (row.getAttribute('data-row-key') || '').slice('workspace:'.length)
+            if (!id || !workspaceById.has(id)) continue
             let button = row.querySelector('[data-runtime-pinned-project-button]')
             if (!button) {
               button = document.createElement('button')
               button.type = 'button'
               button.dataset.runtimePinnedProjectButton = ''
-              button.addEventListener('click', event => { event.stopPropagation(); toggleProject(id) })
-              row.querySelector('[class*="rowActions"]')?.append(button)
+              button.addEventListener('click', (event) => {
+                event.stopPropagation()
+                const targetId = event.currentTarget?.dataset?.runtimePinnedWorkspaceId
+                if (targetId) pinStore.toggleProject(targetId)
+              })
+              const actions = row.querySelector('[class*="rowActions"]') || row
+              actions.prepend(button)
             }
-            const icon = nextState.projects.includes(id) ? '📌' : '📍'
-            const label = nextState.projects.includes(id) ? '取消置顶项目' : '置顶项目'
-            if (button.textContent !== icon) button.textContent = icon
+            const isPinned = pinnedProjectSet.has(id)
+            const pinnedFlag = isPinned ? 'true' : 'false'
+            const label = isPinned ? t.unpinProject : t.pinProject
+            if (button.dataset.runtimePinnedWorkspaceId !== id) button.dataset.runtimePinnedWorkspaceId = id
+            if (button.dataset.pinned !== pinnedFlag) {
+              button.dataset.pinned = pinnedFlag
+              button.innerHTML = isPinned ? PIN_FILLED_SVG : PIN_OUTLINE_SVG
+            }
             if (button.title !== label) button.title = label
             if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
           }
-          for (const button of document.querySelectorAll('[data-runtime-pinned-project-button]')) {
-            if (!button.closest('[data-row-key^="workspace:"]')) button.remove()
-          }
-          const anchor = document.querySelector('[data-slot="sidebar.workspaces"]')
-          const browser = anchor?.firstElementChild
-          const panel = panelRef.current
-          const panelHeight = panel?.getBoundingClientRect?.().height ?? 0
-          if (browser) browser.style.paddingTop = panelHeight > 0 && panel?.textContent?.trim() ? `${panelHeight}px` : ''
-          if (panel && anchor) {
-            const frame = document.querySelector('[data-shell-overlay]')
-            const area = anchor.getBoundingClientRect()
-            const base = frame?.getBoundingClientRect()
-            panel.style.left = `${area.left - (base?.left ?? 0)}px`
-            panel.style.top = `${area.top - (base?.top ?? 0)}px`
-            panel.style.width = `${area.width}px`
+        }
+
+        const panel = panelRef.current
+        let canHide = Boolean(listArea && activeHost?.isConnected && panel?.isConnected && shouldShowPanel)
+        if (canHide) {
+          const listRect = typeof listArea.getBoundingClientRect === 'function' ? listArea.getBoundingClientRect() : null
+          const panelRect = typeof panel.getBoundingClientRect === 'function' ? panel.getBoundingClientRect() : null
+          if (listRect && listRect.width > 0 && (!panelRect || panelRect.width <= 0 || panelRect.height <= 0)) {
+            canHide = false
           }
         }
+        if (!canHide) {
+          clearAllHidden()
+          return
+        }
+        const renderedWorkspaces = new Set()
+        const renderedSessions = new Set()
+        for (const entry of panel.querySelectorAll('[data-runtime-pinned-entry]')) {
+          const [kind, id] = splitKey(entry.getAttribute('data-runtime-pinned-entry') || '')
+          if (kind === 'workspace' && id) renderedWorkspaces.add(id)
+          else if (kind === 'session' && id) renderedSessions.add(id)
+        }
+        for (const row of listArea.querySelectorAll('[data-row-key^="session:"]')) {
+          if (activeHost.contains(row)) continue
+          const id = (row.getAttribute('data-row-key') || '').slice('session:'.length)
+          if (renderedSessions.has(id)) {
+            if (row.getAttribute('data-runtime-pinned-hidden') !== 'session') row.setAttribute('data-runtime-pinned-hidden', 'session')
+          } else if (row.getAttribute('data-runtime-pinned-hidden') === 'session') {
+            row.removeAttribute('data-runtime-pinned-hidden')
+          }
+        }
+        for (const row of listArea.querySelectorAll('[data-row-key^="workspace:"]')) {
+          if (activeHost.contains(row)) continue
+          const id = (row.getAttribute('data-row-key') || '').slice('workspace:'.length)
+          const section = sectionForWorkspaceRow(row, listArea)
+          if (!section) continue
+          if (renderedWorkspaces.has(id)) {
+            if (hasUnpinnedNestedChild(section, renderedWorkspaces)) {
+              if (section.hasAttribute('data-runtime-pinned-hidden')) section.removeAttribute('data-runtime-pinned-hidden')
+              for (const child of section.children || []) {
+                if (child.getAttribute?.('role') === 'group') {
+                  if (child.hasAttribute('data-runtime-pinned-hidden')) child.removeAttribute('data-runtime-pinned-hidden')
+                } else if (child.getAttribute('data-runtime-pinned-hidden') !== 'member') {
+                  child.setAttribute('data-runtime-pinned-hidden', 'member')
+                }
+              }
+            } else {
+              for (const child of section.children || []) {
+                if (child.getAttribute?.('data-runtime-pinned-hidden') === 'member') child.removeAttribute('data-runtime-pinned-hidden')
+              }
+              if (section.getAttribute('data-runtime-pinned-hidden') !== 'section') section.setAttribute('data-runtime-pinned-hidden', 'section')
+            }
+          } else {
+            if (section.hasAttribute('data-runtime-pinned-hidden')) section.removeAttribute('data-runtime-pinned-hidden')
+            for (const child of section.children || []) {
+              if (child.getAttribute?.('data-runtime-pinned-hidden') === 'member') child.removeAttribute('data-runtime-pinned-hidden')
+            }
+          }
+        }
+      }
+
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
         let scheduled = false
-        const observer = new MutationObserver(() => {
+        const scheduleSync = () => {
           if (scheduled) return
           scheduled = true
-          queueMicrotask(() => { scheduled = false; sync() })
-        })
-        const observeRoot = document.querySelector('[data-slot="sidebar.workspaces"]') || document.body
-        observer.observe(observeRoot, { childList: true, subtree: true })
-        const resize = new ResizeObserver(sync)
-        if (panelRef.current) resize.observe(panelRef.current)
-        sync()
-        return () => {
-          observer.disconnect(); resize.disconnect()
-          for (const row of document.querySelectorAll('[data-runtime-pinned-hidden]')) row.removeAttribute('data-runtime-pinned-hidden')
-          const browser = document.querySelector('[data-slot="sidebar.workspaces"]')?.firstElementChild
-          if (browser) browser.style.paddingTop = ''
+          queueMicrotask(() => { scheduled = false; syncRef.current?.() })
         }
-      }, [workspaces.items, sessionKey, projectKey, orderKey, entries.length])
+        const observer = typeof MutationObserver === 'function' ? new MutationObserver(scheduleSync) : null
+        const target = document.querySelector('[data-slot="sidebar.workspaces"]') || document.body
+        if (observer && target) observer.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-row-key'] })
+        const onInput = (event) => { if (event.target?.closest?.('[data-sidebar-workspace-header]')) scheduleSync() }
+        const onClick = () => scheduleSync()
+        const onStorage = (event) => { if (!event.key || event.key === VIEW_STORAGE_KEY) scheduleSync() }
+        document.addEventListener('input', onInput, true)
+        document.addEventListener('click', onClick, true)
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('storage', onStorage)
+        }
+        syncRef.current?.()
+        return () => {
+          observer?.disconnect()
+          document.removeEventListener('input', onInput, true)
+          document.removeEventListener('click', onClick, true)
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('storage', onStorage)
+          }
+          clearAllHidden()
+          for (const btn of document.querySelectorAll('[data-runtime-pinned-project-button]')) btn.remove()
+          for (const host of document.querySelectorAll('[data-runtime-pinned-host]')) host.remove()
+        }
+      }, [])
 
-      const onDragStart = (event, key) => {
-        event.dataTransfer.effectAllowed = 'move'
-        event.dataTransfer.setData('text/plain', key)
-      }
-      const onDrop = (event, key) => {
-        event.preventDefault()
-        moveEntry(event.dataTransfer.getData('text/plain'), key)
-      }
-      const itemFor = (key) => {
-        const [kind, id] = splitKey(key)
-        if (kind === 'workspace') return workspaceById.get(id)
-        return sessionById[id]
-      }
-      if (!hasPinnedEntries) return null
-      return h('div', { ref: panelRef, 'data-runtime-pinned-panel': '' },
-        entries.map(key => {
-          const [kind, id] = splitKey(key)
-          const item = itemFor(key)
-          const title = kind === 'workspace'
-            ? (item?.title || id)
-            : (item?.displayTitle || item?.title || id)
-          const children = kind === 'workspace'
-            ? (item?.sessionIds || []).filter(sessionId => !pinnedSessions.includes(sessionId)).map(sessionId => {
-              const session = sessionById[sessionId]
-              if (!session) return null
-              return h('button', {
-                key: `session:${sessionId}`, type: 'button', draggable: true,
-                'data-runtime-pinned-item': '', 'data-runtime-pinned-child': '',
-                onClick: () => openSession(sessionId),
-                onDragStart: event => { event.stopPropagation(); onDragStart(event, `session:${sessionId}`) },
-                onDragOver: event => { event.preventDefault() },
-                onDrop: event => { event.stopPropagation(); onDrop(event, `session:${sessionId}`) },
-              }, h('span', { 'data-runtime-pinned-label': '' }, session.displayTitle || session.title || sessionId))
-            }) : []
-          return h('div', { key, draggable: true, 'data-runtime-pinned-item': '',
-            onDragStart: event => onDragStart(event, key),
-            onDragOver: event => { event.preventDefault() },
-            onDrop: event => onDrop(event, key) },
-          h('span', { 'data-runtime-pinned-label': '', onClick: () => {
-            if (kind === 'session') openSession(id)
-            else [...document.querySelectorAll('[data-row-key^="workspace:"]')]
-              .find(row => row.getAttribute('data-row-key') === `workspace:${id}`)?.click()
-          } }, title),
-          h('button', { type: 'button', 'data-runtime-pinned-unpin': '',
-            'aria-label': kind === 'workspace' ? '取消置顶项目' : '取消置顶会话',
-            onClick: event => { event.stopPropagation(); kind === 'workspace' ? toggleProject(id) : toggleSession(id) },
-          }, '×'), children)
-        }))
+      React.useEffect(() => {
+        syncRef.current?.()
+      }, [
+        hostEl, shouldShowPanel, visibleEntries.join('\0'), effective.projects.join('\0'),
+        pinnedSessions.join('\0'), workspaceIds.join('\0'), t.heading,
+      ])
+
+      if (!shouldShowPanel) return null
+      return ReactDOM.createPortal(
+        h(PinnedSection, {
+          panelRef,
+          entries: visibleEntries,
+          pinnedState: effective,
+          workspaceById,
+          workspaceBySessionId,
+          sessionById,
+          pinnedSessions,
+          archivedSessions,
+          currentSessionId,
+          statusMap,
+          viewState: env.viewState,
+          t,
+          openSession,
+          startSession,
+          toggleSession,
+          toggleProject: (id) => pinStore.toggleProject(id),
+          toggleProjectExpanded: (id) => pinStore.toggleProjectExpanded(id),
+          setProjectExpanded: (id, value) => pinStore.setProjectExpanded(id, value),
+          moveEntry: (sourceKey, targetKey, half) => pinStore.moveEntry(sourceKey, targetKey, half, pinnedSessions, workspaceIds, workspaceReady),
+          getTriggerProps,
+        }),
+        hostEl,
+      )
     }
 
     function installWorkspaceDragRepair(ctx) {
-      let sourceId
-      const findWorkspace = (node) => node instanceof Element ? node.closest('[data-row-key^="workspace:"]') : null
-      const onStart = event => {
-        const row = findWorkspace(event.target)
-        sourceId = row?.getAttribute('data-row-key')?.slice('workspace:'.length)
+      let sourceId = null
+      let markedSection = null
+
+      const clearMarker = () => {
+        if (markedSection) {
+          markedSection.removeAttribute('data-runtime-workspace-drop')
+          markedSection = null
+        }
       }
-      const onEnd = () => { sourceId = undefined }
-      const onDrop = event => {
+      const setMarker = (section, half) => {
+        if (markedSection && markedSection !== section) markedSection.removeAttribute('data-runtime-workspace-drop')
+        if (section && half) {
+          section.setAttribute('data-runtime-workspace-drop', half)
+          markedSection = section
+        } else {
+          markedSection = null
+        }
+      }
+      const isVisibleSection = (section, header) => {
+        if (!section || !header) return false
+        if (section.hasAttribute('data-runtime-pinned-hidden') || header.hasAttribute('data-runtime-pinned-hidden')) return false
+        if (typeof section.closest === 'function' && section.closest('[data-runtime-pinned-hidden]')) return false
+        return true
+      }
+      const findSectionById = (listArea, workspaceId) => {
+        for (const row of listArea.querySelectorAll('[data-row-key^="workspace:"]')) {
+          if (row.closest?.('[data-runtime-pinned-host]')) continue
+          if (row.getAttribute('data-row-key') !== `workspace:${workspaceId}`) continue
+          const section = sectionForWorkspaceRow(row, listArea)
+          if (isVisibleSection(section, row)) return section
+        }
+        return null
+      }
+      const resolveDropCandidate = (event, listArea) => {
+        let cursor = event.target instanceof Element ? event.target : event.target?.parentElement
+        while (cursor && cursor !== listArea && cursor !== document.body) {
+          const header = directWorkspaceHeader(cursor)
+          if (header && isVisibleSection(cursor, header)) {
+            const id = (header.getAttribute('data-row-key') || '').slice('workspace:'.length)
+            if (id) {
+              const rect = cursor.getBoundingClientRect()
+              const half = rect.height > 0 && event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
+              return { section: cursor, targetId: id, half }
+            }
+          }
+          cursor = cursor.parentElement
+        }
+        const candidates = []
+        for (const row of listArea.querySelectorAll('[data-row-key^="workspace:"]')) {
+          if (row.closest?.('[data-runtime-pinned-host]')) continue
+          const id = (row.getAttribute('data-row-key') || '').slice('workspace:'.length)
+          if (!id) continue
+          const section = sectionForWorkspaceRow(row, listArea)
+          if (!isVisibleSection(section, row)) continue
+          const rect = section.getBoundingClientRect()
+          if (rect.height <= 0) continue
+          candidates.push({ section, targetId: id, rect })
+        }
+        if (candidates.length === 0) return null
+        let best = null
+        let bestDist = Infinity
+        for (const item of candidates) {
+          const dist = event.clientY < item.rect.top
+            ? item.rect.top - event.clientY
+            : (event.clientY > item.rect.bottom ? event.clientY - item.rect.bottom : 0)
+          if (dist < bestDist) {
+            bestDist = dist
+            const half = event.clientY >= item.rect.top + item.rect.height / 2 ? 'after' : 'before'
+            best = { section: item.section, targetId: item.targetId, half }
+          }
+        }
+        return best
+      }
+      const computeDrop = (event, listArea) => {
+        const candidate = resolveDropCandidate(event, listArea)
+        if (!candidate) return null
+        const items = ctx.workspaces?.list?.getSnapshot?.()?.items
+        if (!Array.isArray(items) || items.length === 0) return null
+        const view = readViewState()
+        const nested = view.hasExplicitGroupBy
+          ? view.groupBy === 'workspace-tree'
+          : Boolean(listArea.querySelector('[role="group"]'))
+        let plan = workspaceDropPlan(items, sourceId, candidate.targetId, candidate.half, { nested })
+        if (!plan.valid) return { plan, section: null }
+        let targetSection = candidate.section
+        if (plan.targetId !== candidate.targetId) {
+          const ancestorSection = findSectionById(listArea, plan.targetId)
+          if (ancestorSection) {
+            targetSection = ancestorSection
+            const rect = ancestorSection.getBoundingClientRect()
+            const adjustedHalf = rect.height > 0 && event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
+            plan = workspaceDropPlan(items, sourceId, plan.targetId, adjustedHalf, { nested })
+          }
+        }
+        return { plan, section: targetSection }
+      }
+
+      const onStart = (event) => {
+        const target = event.target instanceof Element ? event.target : null
+        if (!target || target.closest('[data-runtime-pinned-host]')) { sourceId = null; return }
+        const listArea = target.closest('[data-sidebar-list-area]')
+        if (!listArea) { sourceId = null; return }
+        const row = target.closest('[data-row-key^="workspace:"]')
+        const id = row ? (row.getAttribute('data-row-key') || '').slice('workspace:'.length) : ''
+        sourceId = id || null
+        clearMarker()
+      }
+      const onDragOver = (event) => {
         if (!sourceId) return
-        const row = findWorkspace(event.target)
-        const targetId = row?.getAttribute('data-row-key')?.slice('workspace:'.length)
-        if (!targetId || targetId === sourceId) return
-        const rect = row.getBoundingClientRect()
-        const half = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
-        const items = ctx.workspaces.list.getSnapshot().items
-        const source = items.find(item => item.workspaceId === sourceId)
-        const target = items.find(item => item.workspaceId === targetId)
-        const paths = items.map(item => item.path)
-        if (!source || !target || owningParent(source.path, paths) !== owningParent(target.path, paths)) return
-        const anchor = dropAnchor(items, sourceId, targetId, half)
-        event.preventDefault(); event.stopPropagation()
-        void ctx.workspaces.insertBefore(sourceId, anchor)
+        const target = event.target instanceof Element ? event.target : event.target?.parentElement
+        const listArea = target?.closest?.('[data-sidebar-list-area]')
+        if (!listArea) { clearMarker(); return }
+        event.preventDefault()
+        event.stopPropagation()
+        if (target?.closest?.('[data-runtime-pinned-host]')) {
+          clearMarker()
+          try { event.dataTransfer.dropEffect = 'none' } catch {}
+          return
+        }
+        const resolved = computeDrop(event, listArea)
+        if (!resolved || !resolved.plan.valid || resolved.plan.noOp) {
+          clearMarker()
+          try { event.dataTransfer.dropEffect = 'none' } catch {}
+          return
+        }
+        try { event.dataTransfer.dropEffect = 'move' } catch {}
+        setMarker(resolved.section, resolved.plan.half)
       }
+      const onDrop = (event) => {
+        if (!sourceId) return
+        const activeSource = sourceId
+        const target = event.target instanceof Element ? event.target : event.target?.parentElement
+        const listArea = target?.closest?.('[data-sidebar-list-area]')
+        if (!listArea) { clearMarker(); sourceId = null; return }
+        event.preventDefault()
+        event.stopPropagation()
+        if (!target?.closest?.('[data-runtime-pinned-host]')) {
+          const resolved = computeDrop(event, listArea)
+          if (resolved?.plan?.valid && !resolved.plan.noOp && typeof ctx.workspaces?.insertBefore === 'function') {
+            Promise.resolve(ctx.workspaces.insertBefore(activeSource, resolved.plan.beforeWorkspaceId)).catch(() => {})
+          }
+        }
+        clearMarker()
+        sourceId = null
+      }
+      const onEnd = () => { clearMarker(); sourceId = null }
+
       document.addEventListener('dragstart', onStart, true)
-      document.addEventListener('dragend', onEnd, true)
+      document.addEventListener('dragover', onDragOver, true)
       document.addEventListener('drop', onDrop, true)
+      document.addEventListener('dragend', onEnd, true)
       return () => {
+        clearMarker()
+        sourceId = null
         document.removeEventListener('dragstart', onStart, true)
-        document.removeEventListener('dragend', onEnd, true)
+        document.removeEventListener('dragover', onDragOver, true)
         document.removeEventListener('drop', onDrop, true)
+        document.removeEventListener('dragend', onEnd, true)
       }
     }
 
     function apply(ctx, config = {}) {
       if (config.enabled === false) return
+      const pinStore = createPinStore()
+      ctx.effect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {}
+        const onStorage = (event) => {
+          if (!event.key || event.key === PINNED_STORAGE_KEY) pinStore.syncFromStorage()
+        }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
+      }, 'sidebar-pinned: storage sync')
+
       ctx.effect(() => installWorkspaceDragRepair(ctx), 'sidebar-pinned: workspace drag repair')
-      ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-        name: 'shell.overlay', id: 'runtime-tuning.sidebar-pinned', order: -100,
-        inject: () => ({
-          hooks: {
-            workspaces: ctx.workspaces.list,
-            sessions: ctx.sessions.list,
+
+      const registerWorkspaceMenu = (targetCtx) => {
+        const menus = targetCtx?.contextMenus || targetCtx?.get?.('contextMenus')
+        if (!menus || typeof menus.register !== 'function') return
+        targetCtx.effect(() => menus.register({
+          id: 'runtime-tuning.workspace.pin',
+          target: 'workspace',
+          order: 50,
+          observe: () => {
+            const locale = getLocaleSource(targetCtx)
+            return locale ? [pinStore, locale] : [pinStore]
           },
-          openSession: sessionId => ctx.uiWorkspace.openSession(sessionId),
-          toggleSession: sessionId => {
-            const pinned = ctx.workspaces.list.getSnapshot().pinnedSessionIds.includes(sessionId)
-            return pinned ? ctx.workspaces.unpinSession(sessionId) : ctx.workspaces.pinSession(sessionId)
+          resolve: ({ workspaceId }) => {
+            if (!workspaceId) return []
+            const pinned = pinStore.getSnapshot().projects.includes(workspaceId)
+            const t = copyForLocale(getLocaleId(getLocaleSource(targetCtx)?.getSnapshot?.()))
+            return [{
+              id: 'pin',
+              label: pinned ? t.unpinProject : t.pinProject,
+              icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
+              run: () => { pinStore.toggleProject(workspaceId) },
+            }]
+          },
+        }), 'sidebar-pinned: workspace menu action')
+      }
+      if (typeof ctx.inject === 'function') ctx.inject(['contextMenus'], registerWorkspaceMenu)
+      else registerWorkspaceMenu(ctx)
+
+      ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+        name: 'shell.overlay',
+        id: 'runtime-tuning.sidebar-pinned',
+        order: -100,
+        inject: () => ({
+          pinStore,
+          workspacesSource: ctx.workspaces?.list,
+          sessionsSource: ctx.sessions?.list,
+          statusSource: ctx.get?.('uiSession')?.sessionStatus,
+          localeSource: getLocaleSource(ctx),
+          openSession: (sessionId) => ctx.uiWorkspace?.openSession?.(sessionId),
+          startSession: (workspaceId) => ctx.uiWorkspace?.startSession?.(workspaceId),
+          toggleSession: (sessionId) => {
+            const snap = ctx.workspaces?.list?.getSnapshot?.()
+            const pinned = Array.isArray(snap?.pinnedSessionIds) && snap.pinnedSessionIds.includes(sessionId)
+            const target = ctx.uiWorkspace?.[pinned ? 'unpinSession' : 'pinSession'] ? ctx.uiWorkspace : ctx.workspaces
+            const fn = target?.[pinned ? 'unpinSession' : 'pinSession']
+            return typeof fn === 'function' ? fn.call(target, sessionId) : undefined
           },
         }),
-      }, PinnedPanel))
+      }, PinnedPortalHost))
     }
+
     exports.apply = apply
     exports.inject = ['slots', 'workspaces', 'sessions', 'uiWorkspace']
     return exports

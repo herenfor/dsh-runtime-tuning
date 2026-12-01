@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { hostImport } from './host-modules.mjs?v=0.2.26-dev.2'
+import { hostImport } from './host-modules.mjs?v=0.2.26-dev.4'
 import { createRecorder } from './log.mjs'
 
 export const name = 'tool-discovery'
