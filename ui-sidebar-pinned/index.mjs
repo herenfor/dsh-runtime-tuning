@@ -1,4 +1,4 @@
-import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26-dev.0'
+import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26-dev.3'
 
 const { default: z } = await hostImport('schemastery')
 

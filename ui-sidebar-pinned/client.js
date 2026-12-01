@@ -91,22 +91,23 @@ window.__ModuleLoader__.load({
     }
 
     function PinnedPanel({ useWorkspaces, useSessions, openSession, toggleSession }) {
-      const workspaces = useWorkspaces(snapshot => snapshot)
-      const sessions = useSessions(snapshot => snapshot)
+      const workspaces = (typeof useWorkspaces === 'function' ? useWorkspaces(snapshot => snapshot) : null) || { items: [], pinnedSessionIds: [] }
+      const sessions = (typeof useSessions === 'function' ? useSessions(snapshot => snapshot) : null) || { byId: {} }
       const [state, setState] = React.useState(readState)
       const stateRef = React.useRef(state)
       const panelRef = React.useRef(null)
       stateRef.current = state
-      const pinnedSessions = workspaces.pinnedSessionIds
-      const workspaceIds = workspaces.items.map(item => item.workspaceId)
+      const pinnedSessions = Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
+      const workspaceItems = Array.isArray(workspaces.items) ? workspaces.items : []
+      const workspaceIds = workspaceItems.map(item => item.workspaceId)
       const nextState = writeOrder(state, pinnedSessions, workspaceIds)
       const entries = nextState.order.filter(key => {
         const [kind, id] = splitKey(key)
         return (kind === 'workspace' && nextState.projects.includes(id))
           || (kind === 'session' && pinnedSessions.includes(id))
       })
-      const workspaceById = new Map(workspaces.items.map(item => [item.workspaceId, item]))
-      const sessionById = sessions.byId
+      const workspaceById = new Map(workspaceItems.map(item => [item.workspaceId, item]))
+      const sessionById = sessions && sessions.byId && typeof sessions.byId === 'object' ? sessions.byId : {}
       const pinnedProjects = nextState.projects.map(id => workspaceById.get(id)).filter(Boolean)
       const hasPinnedEntries = pinnedProjects.length > 0 || pinnedSessions.length > 0
       const projectKey = nextState.projects.join('\0')
@@ -170,7 +171,8 @@ window.__ModuleLoader__.load({
           const anchor = document.querySelector('[data-slot="sidebar.workspaces"]')
           const browser = anchor?.firstElementChild
           const panel = panelRef.current
-          if (browser && panel) browser.style.paddingTop = `${panel.offsetHeight}px`
+          const panelHeight = panel?.getBoundingClientRect?.().height ?? 0
+          if (browser) browser.style.paddingTop = panelHeight > 0 && panel?.textContent?.trim() ? `${panelHeight}px` : ''
           if (panel && anchor) {
             const frame = document.querySelector('[data-shell-overlay]')
             const area = anchor.getBoundingClientRect()
@@ -217,10 +219,11 @@ window.__ModuleLoader__.load({
         entries.map(key => {
           const [kind, id] = splitKey(key)
           const item = itemFor(key)
-          if (!item) return null
-          const title = kind === 'workspace' ? item.title : (item.displayTitle || item.title || id)
+          const title = kind === 'workspace'
+            ? (item?.title || id)
+            : (item?.displayTitle || item?.title || id)
           const children = kind === 'workspace'
-            ? item.sessionIds.filter(sessionId => !pinnedSessions.includes(sessionId)).map(sessionId => {
+            ? (item?.sessionIds || []).filter(sessionId => !pinnedSessions.includes(sessionId)).map(sessionId => {
               const session = sessionById[sessionId]
               if (!session) return null
               return h('button', {
@@ -288,6 +291,10 @@ window.__ModuleLoader__.load({
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay', id: 'runtime-tuning.sidebar-pinned', order: -100,
         inject: () => ({
+          hooks: {
+            workspaces: ctx.workspaces.list,
+            sessions: ctx.sessions.list,
+          },
           openSession: sessionId => ctx.uiWorkspace.openSession(sessionId),
           toggleSession: sessionId => {
             const pinned = ctx.workspaces.list.getSnapshot().pinnedSessionIds.includes(sessionId)
@@ -297,7 +304,7 @@ window.__ModuleLoader__.load({
       }, PinnedPanel))
     }
     exports.apply = apply
-    exports.inject = ['slots', 'workspaces']
+    exports.inject = ['slots', 'workspaces', 'sessions', 'uiWorkspace']
     return exports
   },
 })
