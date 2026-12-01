@@ -153,9 +153,11 @@ window.__ModuleLoader__.load({
               button.addEventListener('click', event => { event.stopPropagation(); toggleProject(id) })
               row.querySelector('[class*="rowActions"]')?.append(button)
             }
-            button.textContent = nextState.projects.includes(id) ? '📌' : '📍'
-            button.title = nextState.projects.includes(id) ? '取消置顶项目' : '置顶项目'
-            button.setAttribute('aria-label', button.title)
+            const icon = nextState.projects.includes(id) ? '📌' : '📍'
+            const label = nextState.projects.includes(id) ? '取消置顶项目' : '置顶项目'
+            if (button.textContent !== icon) button.textContent = icon
+            if (button.title !== label) button.title = label
+            if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
           }
           for (const button of document.querySelectorAll('[data-runtime-pinned-project-button]')) {
             if (!button.closest('[data-row-key^="workspace:"]')) button.remove()
@@ -174,8 +176,14 @@ window.__ModuleLoader__.load({
             panel.toggleAttribute('data-empty', entries.length === 0)
           }
         }
-        const observer = new MutationObserver(sync)
-        observer.observe(document.body, { childList: true, subtree: true })
+        let scheduled = false
+        const observer = new MutationObserver(() => {
+          if (scheduled) return
+          scheduled = true
+          queueMicrotask(() => { scheduled = false; sync() })
+        })
+        const observeRoot = document.querySelector('[data-slot="sidebar.workspaces"]') || document.body
+        observer.observe(observeRoot, { childList: true, subtree: true })
         const resize = new ResizeObserver(sync)
         if (panelRef.current) resize.observe(panelRef.current)
         sync()
