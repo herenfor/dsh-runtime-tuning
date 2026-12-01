@@ -7,6 +7,10 @@ window.__ModuleLoader__.load({
     const PINNED_STORAGE_KEY = 'dsh.tune.sidebar-pinned.v1'
 
     const emptyState = () => ({ projects: [], order: [] })
+    const splitKey = (key) => {
+      const separator = key.indexOf(':')
+      return separator < 0 ? ['', key] : [key.slice(0, separator), key.slice(separator + 1)]
+    }
     const readState = () => {
       try {
         const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(PINNED_STORAGE_KEY)
@@ -75,7 +79,6 @@ window.__ModuleLoader__.load({
       style.dataset.runtimeTuningPinnedCss = ''
       style.textContent = [
         '[data-runtime-pinned-panel]{position:absolute;z-index:2;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:6px 8px 8px;color:var(--dsw-alias-label-primary);background:var(--dsw-specific-sidebar-fill);border-bottom:1px solid var(--dsw-alias-border-l3);overflow:hidden}',
-        '[data-runtime-pinned-panel][data-empty]{display:none}',
         '[data-runtime-pinned-item]{display:flex;align-items:center;min-width:0;gap:6px;padding:4px 6px;border-radius:var(--dsw-radius-sm);color:inherit;font:inherit;text-align:left;background:transparent;border:0;cursor:pointer}',
         '[data-runtime-pinned-item]:hover{background:var(--dsw-alias-fill-tsp-white-l2)}',
         '[data-runtime-pinned-label]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -98,12 +101,14 @@ window.__ModuleLoader__.load({
       const workspaceIds = workspaces.items.map(item => item.workspaceId)
       const nextState = writeOrder(state, pinnedSessions, workspaceIds)
       const entries = nextState.order.filter(key => {
-        const [kind, id] = key.split(':')
+        const [kind, id] = splitKey(key)
         return (kind === 'workspace' && nextState.projects.includes(id))
           || (kind === 'session' && pinnedSessions.includes(id))
       })
       const workspaceById = new Map(workspaces.items.map(item => [item.workspaceId, item]))
       const sessionById = sessions.byId
+      const pinnedProjects = nextState.projects.map(id => workspaceById.get(id)).filter(Boolean)
+      const hasPinnedEntries = pinnedProjects.length > 0 || pinnedSessions.length > 0
       const projectKey = nextState.projects.join('\0')
       const orderKey = nextState.order.join('\0')
       const sessionKey = pinnedSessions.join('\0')
@@ -173,7 +178,6 @@ window.__ModuleLoader__.load({
             panel.style.left = `${area.left - (base?.left ?? 0)}px`
             panel.style.top = `${area.top - (base?.top ?? 0)}px`
             panel.style.width = `${area.width}px`
-            panel.toggleAttribute('data-empty', entries.length === 0)
           }
         }
         let scheduled = false
@@ -204,13 +208,14 @@ window.__ModuleLoader__.load({
         moveEntry(event.dataTransfer.getData('text/plain'), key)
       }
       const itemFor = (key) => {
-        const [kind, id] = key.split(':')
+        const [kind, id] = splitKey(key)
         if (kind === 'workspace') return workspaceById.get(id)
         return sessionById[id]
       }
-      return h('div', { ref: panelRef, 'data-runtime-pinned-panel': '', 'data-empty': entries.length === 0 ? '' : undefined },
+      if (!hasPinnedEntries) return null
+      return h('div', { ref: panelRef, 'data-runtime-pinned-panel': '' },
         entries.map(key => {
-          const [kind, id] = key.split(':')
+          const [kind, id] = splitKey(key)
           const item = itemFor(key)
           if (!item) return null
           const title = kind === 'workspace' ? item.title : (item.displayTitle || item.title || id)
