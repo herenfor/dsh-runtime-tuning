@@ -503,6 +503,30 @@ window.__ModuleLoader__.load({
       if (style.textContent !== PINNED_CSS_TEXT) style.textContent = PINNED_CSS_TEXT
     }
 
+    const syncHideStyle = (sessionIds) => {
+      if (typeof document === 'undefined' || !document.head) return
+      let style = document.querySelector('[data-runtime-tuning-pinned-hide-css]')
+      if (!sessionIds || sessionIds.size === 0) {
+        if (style && style.textContent !== '') style.textContent = ''
+        return
+      }
+      const selectors = []
+      for (const id of sessionIds) {
+        const key = JSON.stringify(`session:${id}`)
+        selectors.push(
+          `[data-sidebar-list-area] [data-row-key=${key}]`,
+          `[data-sidebar-list-area] span:has(> [data-row-key=${key}])`,
+        )
+      }
+      const text = `${selectors.join(',')}{display:none!important}`
+      if (!style) {
+        style = document.createElement('style')
+        style.dataset.runtimeTuningPinnedHideCss = ''
+        document.head.appendChild(style)
+      }
+      if (style.textContent !== text) style.textContent = text
+    }
+
     const useObservable = (source, fallback) => {
       if (typeof React.useSyncExternalStore === 'function') {
         const subscribe = typeof React.useCallback === 'function'
@@ -847,6 +871,7 @@ window.__ModuleLoader__.load({
     }
 
     const clearAllHidden = () => {
+      syncHideStyle(null)
       if (typeof document === 'undefined') return
       for (const node of document.querySelectorAll('[data-runtime-pinned-hidden]')) {
         node.removeAttribute('data-runtime-pinned-hidden')
@@ -1013,6 +1038,7 @@ window.__ModuleLoader__.load({
             addRenderedKey(entry.getAttribute('data-runtime-pinned-entry') || '')
           }
         }
+        syncHideStyle(renderedSessions)
         for (const row of listArea.querySelectorAll('[data-row-key^="session:"]')) {
           if (activeHost.contains(row)) continue
           const id = (row.getAttribute('data-row-key') || '').slice('session:'.length)

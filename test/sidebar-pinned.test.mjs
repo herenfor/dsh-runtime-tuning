@@ -237,6 +237,7 @@ class FakeElement {
     if (selector === '[data-runtime-pinned-project-button]') return this.hasAttribute('data-runtime-pinned-project-button')
     if (selector === '[data-runtime-pinned-entry]') return this.hasAttribute('data-runtime-pinned-entry')
     if (selector === '[data-runtime-tuning-pinned-css]') return this.hasAttribute('data-runtime-tuning-pinned-css')
+    if (selector === '[data-runtime-tuning-pinned-hide-css]') return this.hasAttribute('data-runtime-tuning-pinned-hide-css')
     if (selector === '[data-slot="sidebar.workspaces"]') return this.getAttribute('data-slot') === 'sidebar.workspaces'
     if (selector === '[data-sidebar-workspace-header] input') {
       return this.tagName === 'INPUT' && Boolean(this.closest('[data-sidebar-workspace-header]'))
@@ -778,8 +779,10 @@ test('mounts above sidebar.workspaces in regionArea and hides entire HoverCard-w
   // Entire HoverCard-wrapped w1 groupSection (NOT just the HoverCard span!) is hidden -> zero duplicate workspace/sessions below!
   assert.equal(w1Sec.getAttribute('data-runtime-pinned-hidden'), 'section')
   assert.equal(w1Hover.hasAttribute('data-runtime-pinned-hidden'), false)
-  // Standalone pinned session s2 hides its HoverCard wrapper span cleanly -> zero phantom gap!
+  // Standalone pinned session s2 hides its HoverCard wrapper span cleanly -> zero phantom gap + zero-frame CSS rule!
   assert.equal(w2S2Hover.getAttribute('data-runtime-pinned-hidden'), 'session')
+  const hideStyle = document.querySelector('[data-runtime-tuning-pinned-hide-css]')
+  assert.ok(hideStyle && hideStyle.textContent.includes('[data-sidebar-list-area] span:has(> [data-row-key="session:s2"])'))
   // Unpinned workspaces remain visible.
   assert.equal(w2Sec.hasAttribute('data-runtime-pinned-hidden'), false)
   assert.equal(w3Sec.hasAttribute('data-runtime-pinned-hidden'), false)
