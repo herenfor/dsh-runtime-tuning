@@ -44,6 +44,7 @@ dsh plugin --profile web add @herenfor/dsh-tune
 | --- | --- | --- | --- |
 | **审批看懂再点** | 长命令与原始 JSON 参数占满卡片，核心目的不直观 | 收敛为「申请原因 + 权限范围」两行纯文本，保留原生按钮、黄色等待条、风险提示与审批后参数完整性校验；格式不合格自动回退原生卡片 | 默认开启 · `approval-info` / `ui-chat` |
 | **模型自主侧栏预览** | 模型生成 HTML、报告、图片或启动服务后，需用户手动找文件或复制 URL | 新增 `open_sidebar` 工具：模型可直接在当前在屏会话的右侧栏打开工作区/本地文件（支持行号、`sidebar`/`float`）或 HTTP(S) 网页；后台会话切回时补开一次，刷新/翻历史不重弹 | 默认开启 · `ui-sidebar-open` |
+| **侧边栏置顶与拖拽修复** | 无法将常用项目文件夹与单会话混合置顶；Windows / WSL / `/mnt` 路径混排时工作区拖拽常卡住或甩底 | 在工作区上方提供可折叠的「置顶」区，支持项目文件夹与单会话混合拖拽排序、同时置顶自动去重、原生图标/右键菜单与平滑展开动画；隔离多文件系统路径命名空间，修复平铺与树视图工作区拖拽排序 | 默认开启 · `ui-sidebar-pinned` |
 | **Git Worktree 树与管理** | 多 Worktree 派生与提交分叉缺乏直观全局视图；手动切分支易混入未完成修改 | 右侧栏与顶栏分支徽章提供只读 Worktree 树 + Commit 分叉图、自由选目录/文件夹浏览、一键新建/Fork 会话、双门禁无 `--force` 安全删除，以及新对话窗口内一键启用首条消息自动切入隔离 Worktree | 默认开启 · `ui-worktree` / `ui-worktree-manage` |
 | **对话内全历史查找** | Desktop 缺失 `Ctrl+F` 找对话历史，长对话未加载更早轮次时浏览器原生查找够不到，全历史常混入大量工具/Bash 噪声 | 主对话右上栏提供放大镜按钮，Desktop 注册 `Ctrl+F`/`Cmd+F`、Web 注册 `Ctrl+Alt+F`/`Cmd+Alt+F`（可选开关接管 Web `Ctrl+F`）；浮窗支持拖拽移动、边界钳制、位置记忆与双击复位；默认仅搜用户提问与助手回复正文，思考过程、工具/Bash 与系统上下文等可在范围按钮或浮窗右键菜单按需勾选，支持向后增量全历史扫描（8 MiB 分页缓存）与跳转定位 | 默认开启 · `ui-conversation-find` |
 | **慢任务与提问不阻塞** | `sleep` / `job_output` 容易卡住整轮，提问需干等回答，后台任务常遗漏 | 超长前台等待自动封顶转后台；`ask_user_question` 超时先返回 `pending` 以便继续并行；`task_status` 声明状态、结束前清点遗漏后台任务并设兜底唤醒；沙箱与文件工具共享会话 `/tmp` | 默认开启 · `wait-guard` / `ask-nonblocking` / `session-tmp` |
@@ -87,11 +88,11 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 本次更新
 
-**`0.2.25` · 新增按 session 记忆右侧栏页签，并修复运行中插件页在线热更新命中旧 ESM 缓存问题**
+**`0.2.26` · 新增左侧栏项目/会话混合置顶区，并修复 Windows / WSL 工作区拖拽排序**
 
-- **兼容同目录在线热更新**：非版本化目录安装（如 `desktop-wsl`）在 DSH 运行中直接更新并重载入口时，内部共享模块（`host-modules.mjs`、`chat-answer-fix.mjs`、`tool-use-prompt.mjs`）附带版本化后缀，避免新增导出 `hostAnchors` 时命中已缓存的旧版 `0.2.21` ESM 模块导致 `approval-info` / `ask-nonblocking` 激活报错。
-- **压缩优化插件默认不开启（`0.2.23`）**：因 DSH `0.2.2-rc.5` 官方已修复其压缩工具，`tuned` 与 `collaborative` 默认均沿用官方 `@deepseek-ai/dsh-compaction-basic`；`< 0.2.2-rc.5` 或需显式覆盖档位时可在 `collaborative` 设 `compactionEffort: true` 或手动指向 `compaction-effort.mjs`。
-- **兼容 `nanodsh` 等外部启动器与非 pnpm 宿主依赖解析（`0.2.22`）**：优先读取 `ctx.profileContext.installAnchor` / `dir` 与 `DSH_INSTALL_ANCHOR`，补充只导出 `.` 入口的包根回溯与 `@deepseek-ai/dsh` 跳板解析，并保留 `process.argv[1]` 与 `.pnpm` 回退。
+- **统一「置顶」分区（`ui-sidebar-pinned`）**：在「工作区」上方提供可折叠「置顶」区，支持工作区文件夹与单会话混合拖拽排序并持久化；项目与旗下会话同时置顶时仅展示一次，取消置顶会话后自动归位；对齐 DSH 原生图标、标题风格、右键菜单与平滑展开/收起动画。
+- **跨平台工作区拖拽修复**：隔离 Windows 盘符、`\\wsl.localhost` / `\\wsl$`、`/mnt/<drive>` 与 POSIX 路径命名空间，消除捕获阶段拖拽竞态，修复平铺与树视图下的拖拽卡死和末位子项甩底问题。
+- **沿用近版本能力（`0.2.22`–`0.2.25`）**：右侧栏按 session 记忆页签、同目录在线热更新版本化 ESM 缓存后缀、外部启动器宿主解析兼容，以及 `0.2.2-rc.5` 下 `compaction-effort` 默认不开启。
 
 [完整更新记录（含 0.2.20 及更早版本） →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/CHANGELOG.md) · [Worktree 设计说明 →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/worktree-design.md)
 
@@ -108,10 +109,11 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 已测版本
 
-**当前版本：`@herenfor/dsh-tune@0.2.25`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
+**当前版本：`@herenfor/dsh-tune@0.2.26`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
 
 | 验证项目 | DSH 版本 | 环境与已验证范围 |
 | --- | --- | --- |
+| 侧边栏置顶与工作区拖拽修复（`0.2.26`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；纯状态/路径命名空间/拖拽锚点、`HoverCard` 包装穿透、`MutationObserver` 静默与零帧 CSS 隐藏单测、离线打包宿主加载校验，以及本机 `desktop-wsl` 实机交互验证 |
 | 在线热更新 / 默认配置 / 启动器兼容（`0.2.22` – `0.2.25`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；`0.2.21` 缓存模拟同目录带参热更新回归、`compaction-effort` 默认不开启与按需开启切换、外部启动器 `profileContext.installAnchor` / `dir` / wrapper hop / 无 `./package.json` 导出单测、`approval-info.apply` 回归及离线打包安装校验 |
 | Worktree 可视化与管理 / 流式恢复（`0.2.21`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；真实 Git Worktree L1 + 真实 DSH Host / Cordis / `dsh-tools` / `dsh-session` / WebServer HTTP L2、离线打包安装校验与本机 `desktop-wsl` 实测 |
 | 对话内全历史查找（`0.2.20`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4** / **24.22.3**；L1/L2 单测（含真实 `dsh-client-shortcuts` 6 端注册、宿主配置与流式/跳转回归）、离线打包与隔离 Chromium 端到端实测（快捷键、拖拽复位、`Aa` 悬停、范围菜单、全历史扫描与折叠展开） |
@@ -122,7 +124,7 @@ dsh plugin --profile web add @herenfor/dsh-tune
 | 历史真实 Web 会话 | **0.2.2-rc.1、0.2.2-rc.2** | Windows / WSL，Node.js **22.23.4**；历史 Web 功能、调优预设和显示设置验证 |
 
 
-**自动检查：222 项，215 通过、7 跳过、0 失败**（跳过项为本机未保留的旧版 `rc.2` / `rc.3` 宿主路径或缺少对应环境条目，另完成包内 62 文件离线安装与预设解析校验）。
+**自动检查：232 项，225 通过、7 跳过、0 失败**（跳过项为本机未保留的旧版 `rc.2` / `rc.3` 宿主路径或缺少对应环境条目，另完成包内 66 文件离线安装与预设解析校验）。
 
 安装版本范围：**`>=0.2.2-rc.1 <0.3.0-0`**。测试使用交互式 Web profile，浏览器为 Chromium；审批中的 CUA 由测试桩提供，压缩实验通过官方模块与真实模型服务运行。
 

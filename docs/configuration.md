@@ -229,6 +229,16 @@ DSH 的模型几乎只在最后才写正文，干活时不说话：近期 17 个
 
 如要彻底停用前端侧栏模块加载，也可在 profile 的 `cordis.patch.yml` 中写 `- id: runtime-tuning-sidebar-open` + `disabled: true`。
 
+**sidebar-pinned（左侧栏置顶区与工作区拖拽修复）**
+
+在左侧栏「工作区」上方提供可折叠的「置顶」分区，支持将项目文件夹与单个会话混合置顶、手动拖拽排序并持久化到浏览器 `localStorage`；项目与旗下会话同时置顶时仅展示一次，取消置顶会话后自动归位；同时隔离 Windows 盘符、`\\wsl.localhost` / `\\wsl$`、`/mnt/<drive>` 与 POSIX 路径命名空间，修复平铺与树视图下的工作区拖拽排序。
+
+| 配置 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 在 `runtime-tuning-sidebar-pinned` 下设为 `false` 可关闭置顶区与工作区拖拽修复 |
+
+如要彻底停用前端模块加载，可在 profile 的 `cordis.patch.yml` 中写 `- id: runtime-tuning-sidebar-pinned` + `disabled: true`。
+
 **conversation-find（对话内全历史查找）**
 
 为 DSH Desktop 与 Web 提供独立插件模块（`runtime-tuning-conversation-find` / `@herenfor/dsh-tune-conversation-find`），支持在当前主对话的全部历史（含尚未加载到窗口中的更早分页）中进行字面量查找：
