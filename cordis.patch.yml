@@ -38,6 +38,7 @@
       name: ./ui-sidebar-open/index.mjs
     - id: runtime-tuning-sidebar-pinned
       name: ./ui-sidebar-pinned/index.mjs
+      disabled: true
     - id: runtime-tuning-conversation-find
       name: ./ui-conversation-find/index.mjs
     - id: runtime-tuning-worktree
