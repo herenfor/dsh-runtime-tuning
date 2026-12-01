@@ -1,4 +1,4 @@
-import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26-dev.1'
+import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26-dev.2'
 import { createRecorder } from '../plugins/log.mjs'
 import {
   SIDEBAR_OPEN_PROMPT,
