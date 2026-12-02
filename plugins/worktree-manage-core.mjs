@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir as fsMkdir, realpath as fsRealpath, stat as fsStat } from 'node:fs/promises'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import {
   MAX_DETAIL_CONCURRENCY,
   expandUserPath,
@@ -155,10 +155,15 @@ export function resolveWorktreeTargetPath({
     candidate = resolve(resolvedRoot, expanded)
   }
 
-  if (candidate === resolvedRoot) {
+  const normCmp = (p) => (process.platform === 'win32' ? p.toLowerCase() : p)
+  const isInside = (child, parent) => {
+    const rel = relative(normCmp(parent), normCmp(child))
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  }
+  if (normCmp(candidate) === normCmp(resolvedRoot)) {
     throw new Error('Worktree path cannot equal the main repository root')
   }
-  if (resolvedCommon && (candidate === resolvedCommon || candidate.startsWith(`${resolvedCommon}/`))) {
+  if (resolvedCommon && isInside(candidate, resolvedCommon)) {
     throw new Error('Worktree path cannot be inside the repository .git common directory')
   }
   return candidate

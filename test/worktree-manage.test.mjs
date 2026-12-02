@@ -93,7 +93,8 @@ test('L1: sanitizeSlug, branch/ref validation, path resolution, and runManageGit
 })
 
 test('L1: real git create, branch-in-use guard, dual-gate preflight/remove, and prune', async () => {
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wtm-real-')))
+  const rawTmp = mkdtempSync(join(tmpdir(), 'wtm-real-'))
+  const tmp = typeof realpathSync.native === 'function' ? realpathSync.native(rawTmp) : realpathSync(rawTmp)
   try {
     const repo = join(tmp, 'demo')
     mkdirSync(repo)
