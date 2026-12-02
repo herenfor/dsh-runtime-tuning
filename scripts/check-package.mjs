@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import assert from 'node:assert/strict'
@@ -36,13 +36,13 @@ try {
   assert.ok(prompt, 'preset uses the published package name')
   assert.ok(fromHost.resolve(prompt).startsWith(installed))
   // Import the installed prompt module, then verify its runtime self-reference stays inside this installation.
-  const module = await import(fromHost.resolve(prompt))
+  const module = await import(pathToFileURL(fromHost.resolve(prompt)).href)
   assert.equal(typeof module.apply, 'function')
   // compaction-effort is opt-in by default (DSH >=0.2.2-rc.5 fixed upstream), so verify the shipped module directly.
   assert.ok(!patch.includes('@herenfor/dsh-tune/plugins/compaction-effort.mjs') || /@deepseek-ai\/dsh-compaction-basic/.test(patch))
   const compaction = '@herenfor/dsh-tune/plugins/compaction-effort.mjs'
   assert.ok(fromHost.resolve(compaction).startsWith(installed))
-  const compactionMod = await import(fromHost.resolve(compaction))
+  const compactionMod = await import(pathToFileURL(fromHost.resolve(compaction)).href)
   assert.equal(typeof compactionMod.createCompactionEffortEngine, 'function')
   const config = module.resolvePresetConfig({
     id: 'tuned',
@@ -62,19 +62,19 @@ try {
   if (host) {
     const old = process.argv[1]; process.argv[1] = host
     try {
-      const findMod = await import(fromHost.resolve('@herenfor/dsh-tune/ui-conversation-find/index.mjs'))
+      const findMod = await import(pathToFileURL(fromHost.resolve('@herenfor/dsh-tune/ui-conversation-find/index.mjs')).href)
       assert.equal(typeof findMod.apply, 'function')
       assert.ok(findMod.Config, 'ui-conversation-find Config schema loaded')
-      const pinMod = await import(fromHost.resolve('@herenfor/dsh-tune/ui-sidebar-pinned/index.mjs'))
+      const pinMod = await import(pathToFileURL(fromHost.resolve('@herenfor/dsh-tune/ui-sidebar-pinned/index.mjs')).href)
       assert.equal(typeof pinMod.apply, 'function')
       assert.ok(pinMod.Config, 'ui-sidebar-pinned Config schema loaded')
-      const wtMod = await import(fromHost.resolve('@herenfor/dsh-tune/ui-worktree/index.mjs'))
+      const wtMod = await import(pathToFileURL(fromHost.resolve('@herenfor/dsh-tune/ui-worktree/index.mjs')).href)
       assert.equal(typeof wtMod.apply, 'function')
       assert.ok(wtMod.Config, 'ui-worktree Config schema loaded')
-      const wtmMod = await import(fromHost.resolve('@herenfor/dsh-tune/ui-worktree-manage/index.mjs'))
+      const wtmMod = await import(pathToFileURL(fromHost.resolve('@herenfor/dsh-tune/ui-worktree-manage/index.mjs')).href)
       assert.equal(typeof wtmMod.apply, 'function')
       assert.ok(wtmMod.Config, 'ui-worktree-manage Config schema loaded')
-      const collaborative = await import(fromHost.resolve('@herenfor/dsh-tune/plugins/collaborative-preset.mjs'))
+      const collaborative = await import(pathToFileURL(fromHost.resolve('@herenfor/dsh-tune/plugins/collaborative-preset.mjs')).href)
       const composed = collaborative.buildCollaborativeConfig({}, collaborative.standardComposition())
       for (const id of ['collaboration-prompt', 'tool-discovery', 'tool-use-prompt', 'tool-fs-search']) {
         const url = composed.plugins.find(row => row.id === id).name
