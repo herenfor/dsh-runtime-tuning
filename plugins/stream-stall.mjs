@@ -6,11 +6,17 @@
 // 心跳（注释行、ping 事件）和 message_start 不算进展。开始出内容后连续 stallSeconds 秒没有进展，就中止这次请求，
 // DSH 按传输失败处理并自动重试。只看两次进展之间的间隔，不限制思考多久、输出多长。
 // 第一个内容出来之前可能是在排队，默认不管（firstContentSeconds: 0），仍按官方的空闲超时。
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-stream-stall'
 
 const DEFAULTS = { enabled: true, stallSeconds: 180, firstContentSeconds: 0 }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('流式回答仅剩心跳无进展时主动断开以触发官方重试。 / Abort stalled SSE streams that only send heartbeats so DSH retry takes over.'),
+  stallSeconds: z.number().min(0).default(180).description('开始出内容后允许无进展的最长秒数（0 表示关闭）。 / Max seconds without content progress after streaming starts (0 disables).'),
+  firstContentSeconds: z.number().min(0).default(0).description('首个内容块前的超时秒数（0 表示沿用官方超时）。 / Max seconds before first content event (0 defers to official timeout).'),
+}))
 const record = createRecorder('stream-stall.log')
 
 // 不算进展的 SSE 事件类型。

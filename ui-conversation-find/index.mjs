@@ -1,10 +1,8 @@
-import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26'
-
-const { default: z } = await hostImport('schemastery')
+import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.27'
 
 export const name = 'dsh-runtime-tuning-conversation-find'
 
-export const Config = z.object({
+export const Config = await optionalSchema((z) => z.object({
   interceptCtrlFOnWeb: z.boolean()
     .default(false)
     .description(
@@ -12,6 +10,6 @@ export const Config = z.object({
       'Intercept Ctrl+F / Cmd+F in dsh-web to open the full-history find bar (default false, keeps native browser find).',
     )
     .volatile(),
-})
+}))
 
 export function apply() {}

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26'
+import { optionalSchema, tryHostImport } from '../plugins/host-modules.mjs?v=0.2.27'
 import { createRecorder } from '../plugins/log.mjs'
 import { createWorktreeHttpHandler } from '../plugins/worktree-core.mjs'
 import {
@@ -14,15 +14,14 @@ import {
   deriveAutoBranchName,
 } from '../plugins/worktree-manage-core.mjs'
 
-const { default: z } = await hostImport('schemastery')
-const { defineTool, ToolArgsError } = await hostImport('dsh-tools')
-const { SessionLogOffset, buildForkSeed } = await hostImport('dsh-session')
-const { installModelSelection } = await hostImport('dsh-agent')
+const preloadedTools = await tryHostImport('dsh-tools')
+const preloadedSession = await tryHostImport('dsh-session')
+const preloadedAgent = await tryHostImport('dsh-agent')
 const record = createRecorder('worktree-manage.log')
 
 export const name = 'dsh-runtime-tuning-worktree-manage'
 
-export const Config = z.object({
+export const Config = await optionalSchema((z) => z.object({
   enabled: z.boolean()
     .default(true)
     .description(
@@ -41,7 +40,7 @@ export const Config = z.object({
       '向顶层 Agent 暴露只增不删的 create_worktree 工具。 / ' +
       'Expose the non-destructive create_worktree tool to top-level agents.',
     ),
-})
+}))
 
 function latestCompletedPrefixBoundary(events) {
   let lastTurnEnd
@@ -64,6 +63,14 @@ function latestCompletedPrefixBoundary(events) {
 
 /** Fork a source DSH session prefix directly into a newly created worktree workspace. */
 export async function forkSessionToWorktree(ctx, { sourceSessionId, workspace }) {
+  const sessionMod = preloadedSession ?? await tryHostImport('dsh-session', ctx)
+  const agentMod = preloadedAgent ?? await tryHostImport('dsh-agent', ctx)
+  const { SessionLogOffset, buildForkSeed } = sessionMod ?? {}
+  const { installModelSelection } = agentMod ?? {}
+  if (typeof SessionLogOffset !== 'function' || typeof buildForkSeed !== 'function' || typeof installModelSelection !== 'function') {
+    record({ event: 'fork-host-unavailable', hasSession: Boolean(sessionMod), hasAgent: Boolean(agentMod) })
+    return { warning: 'Host session fork module unavailable; created blank workspace instead' }
+  }
   const getSvc = (key) => (typeof ctx.get === 'function' ? ctx.get(key) : ctx[key])
   const sessionQuery = getSvc('sessionQuery')
   const agents = getSvc('agents')
@@ -285,25 +292,40 @@ export function apply(ctx, config = {}) {
 
   if (enableAgentTool) {
     ctx.inject(['tools', 'systemPrompt', 'workingDirectory'], (toolCtx) => {
-      try {
-        toolCtx.tools.register(createWorktreeToolDefinition({
-          defineTool,
-          ToolArgsError,
-          service,
-          workingDirectory: toolCtx.workingDirectory,
-        }))
-        toolCtx.systemPrompt.section({
-          name: 'dsh-runtime-tuning-worktree-manage',
-          order: toolCtx.systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES') + 2,
-          text: ({ scope, agent } = {}) => {
-            if (toolCtx.tools.get(CREATE_WORKTREE_TOOL, scope) === undefined) return ''
-            if ((agent?.session?.header?.delegationDepth ?? 0) > 0) return ''
-            return CREATE_WORKTREE_PROMPT
-          },
-        })
-        record({ event: 'tool-registered', tool: CREATE_WORKTREE_TOOL })
-      } catch (error) {
-        record({ event: 'tool-register-failed', error: String(error).slice(0, 300) })
+      const registerTool = (toolsMod) => {
+        if (!toolsMod?.defineTool) {
+          record({ event: 'tool-register-skipped', reason: 'dsh-tools unavailable' })
+          return
+        }
+        try {
+          if (typeof toolCtx.tools?.get === 'function' && toolCtx.tools.get(CREATE_WORKTREE_TOOL) !== undefined) {
+            record({ event: 'tool-register-skipped', tool: CREATE_WORKTREE_TOOL, reason: 'already registered by host or another plugin' })
+            return
+          }
+          toolCtx.tools.register(createWorktreeToolDefinition({
+            defineTool: toolsMod.defineTool,
+            ToolArgsError: toolsMod.ToolArgsError,
+            service,
+            workingDirectory: toolCtx.workingDirectory,
+          }))
+          toolCtx.systemPrompt.section({
+            name: 'dsh-runtime-tuning-worktree-manage',
+            order: toolCtx.systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES') + 2,
+            text: ({ scope, agent } = {}) => {
+              if (toolCtx.tools.get(CREATE_WORKTREE_TOOL, scope) === undefined) return ''
+              if ((agent?.session?.header?.delegationDepth ?? 0) > 0) return ''
+              return CREATE_WORKTREE_PROMPT
+            },
+          })
+          record({ event: 'tool-registered', tool: CREATE_WORKTREE_TOOL })
+        } catch (error) {
+          record({ event: 'tool-register-failed', error: String(error).slice(0, 300) })
+        }
+      }
+      if (preloadedTools?.defineTool) {
+        registerTool(preloadedTools)
+      } else {
+        void tryHostImport('dsh-tools', toolCtx).then(registerTool)
       }
     })
   }

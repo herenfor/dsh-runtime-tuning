@@ -1,5 +1,20 @@
 # 更新记录
 
+## 0.2.27 · 2026-12-02
+
+- **全量模块可视化 `Config` Schema**：通过安全加载器 `optionalSchema()` 为剩余 13 个子插件（`wait-guard`、`ask-nonblocking`、`secret-guard`、`secret-files`、`session-tmp`、`fs-view`、`net-log`、`stream-stall`、`responses-text-recovery`、`todo-reminder`、`progress-note`、`approval-info`、`ui-sidebar-open`）补齐带中英说明的 `schemastery` 配置项，并补全 `ui-chat` 扩展开关与 `ui-sidebar-pinned` 描述；用户可在 DSH 设置面板直接开关或调参，无宿主或未来 `schemastery` 变更时自动静默回退。
+- **跨版本故障隔离与优雅降级（面向 DSH `0.2.3` 升级准备）**：
+  - [plugins/host-modules.mjs](plugins/host-modules.mjs) 新增 `tryHostImport()` 与 `optionalSchema()`；`ui-sidebar-open`、`ui-sidebar-pinned`、`ui-conversation-find`、`ui-worktree`、`ui-worktree-manage` 消除致命顶层 `await hostImport` 崩溃，单个宿主包改名只停用对应模块并记诊断日志；`ui-worktree-manage` 遇宿主/其他插件已注册 `create_worktree` 时自动避让。
+  - [plugins/chat-answer-fix.mjs](plugins/chat-answer-fix.mjs)、[ui-chat/index.mjs](ui-chat/index.mjs) 与 [plugins/approval-info.mjs](plugins/approval-info.mjs) 补齐只读包目录回退、官方聊天页降级与 `dsh-typert-protocol` 异常隔离。
+  - [plugins/sidebar-pinned.mjs](plugins/sidebar-pinned.mjs) 与 [ui-sidebar-pinned/client.js](ui-sidebar-pinned/client.js) 取消 `dsh.workspace.view.v5` 硬编码（动态探测最高版本 `dsh.workspace.view.v<N>`），并新增前后端纯逻辑一致性校验。
+- **兼容性探针与快速发版基础设施**：
+  - 新增只读宿主兼容性探针 `npm run check:compat`（[scripts/check-compat.mjs](scripts/check-compat.mjs)），一键扫描 33 项服务端模块、导出、`ui-chat` 补丁锚点、预设与前端插槽契约。
+  - 新增一键版本同步脚本 `npm run bump -- <version>`（[scripts/bump-version.mjs](scripts/bump-version.mjs)），并在 [scripts/check-package.mjs](scripts/check-package.mjs) 中强制校验根包、子 UI 包与全部 `?v=` 热更新后缀一致。
+- **日志轮转、测试隔离与 Windows CI**：
+  - [plugins/log.mjs](plugins/log.mjs) 增加单文件 2 MiB 自动轮转（`.1`，支持 `DSH_TUNE_LOG_MAX_BYTES`）与动态 `DSH_HOME` 解析；
+  - 新增跨平台测试运行器 [scripts/run-tests.mjs](scripts/run-tests.mjs) 自动隔离临时 `DSH_HOME`，不再污染本机 `~/.dsh/logs/dsh-runtime-tuning/`；[.github/workflows/test.yml](.github/workflows/test.yml) 增补 `windows-latest` 矩阵并修复测试中的 Windows 路径/软链接假设。
+- 验证：在 DSH `0.2.2-rc.5`（Node.js `v22.23.4`）下完成 `244` 项测试（`237` 通过、`7` 跳过、`0` 失败）、`33/33` 项宿主兼容性探针全通、`66` 文件离线打包安装检查与真实日志目录零污染验证。
+
 ## 0.2.26 · 2026-12-02
 
 - 新增左侧栏统一置顶区与跨平台工作区拖拽排序修复（独立客户端模块 `@herenfor/dsh-tune-sidebar-pinned` / `runtime-tuning-sidebar-pinned`）：

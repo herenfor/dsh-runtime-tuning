@@ -11,7 +11,24 @@ window.__ModuleLoader__.load({
 
     const PINNED_STORAGE_KEY = 'dsh.tune.sidebar-pinned.v1'
     const PINNED_COLLAPSED_KEY = 'dsh.tune.sidebar-pinned.collapsed.v1'
-    const VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
+    const VIEW_STORAGE_KEY_RE = /^dsh\.workspace\.view\.v(\d+)$/
+    const DEFAULT_VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
+
+    const findWorkspaceViewKey = () => {
+      if (typeof localStorage === 'undefined') return DEFAULT_VIEW_STORAGE_KEY
+      let bestKey = DEFAULT_VIEW_STORAGE_KEY
+      let bestVersion = -1
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          const match = typeof k === 'string' ? VIEW_STORAGE_KEY_RE.exec(k) : null
+          if (!match) continue
+          const ver = Number(match[1])
+          if (Number.isFinite(ver) && ver > bestVersion) { bestVersion = ver; bestKey = k }
+        }
+      } catch {}
+      return bestKey
+    }
     const DEFAULT_WORKSPACE_DIRECTORY = 'default-workspace'
     const SESSION_WATERMARK_BASE = 5
     const SESSION_WATERMARK_STEP = 5
@@ -305,7 +322,7 @@ window.__ModuleLoader__.load({
     const readViewState = () => {
       const fallback = { groupBy: 'workspace', hasExplicitGroupBy: false, orderBy: 'updated', archivedFilter: 'default', sessionOrderByAccount: {} }
       try {
-        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(VIEW_STORAGE_KEY)
+        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(findWorkspaceViewKey())
         if (!raw) return fallback
         const parsed = JSON.parse(raw)
         const data = parsed && typeof parsed === 'object' && parsed.state && typeof parsed.state === 'object' ? parsed.state : parsed
@@ -1142,7 +1159,7 @@ window.__ModuleLoader__.load({
 
         const onInput = (event) => { if (event.target?.closest?.('[data-sidebar-workspace-header]')) scheduleSync() }
         const onClick = () => { if (document.querySelector('[data-sidebar-list-area]')) scheduleSync() }
-        const onStorage = (event) => { if (!event.key || event.key === VIEW_STORAGE_KEY) scheduleSync() }
+        const onStorage = (event) => { if (!event.key || VIEW_STORAGE_KEY_RE.test(event.key)) scheduleSync() }
         document.addEventListener('input', onInput, true)
         document.addEventListener('click', onClick, false)
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -1434,6 +1451,18 @@ window.__ModuleLoader__.load({
 
     exports.apply = apply
     exports.inject = ['slots', 'workspaces', 'sessions', 'uiWorkspace']
+    exports.__internal = {
+      findWorkspaceViewKey,
+      normalizePinnedState,
+      reconcilePinnedOrder,
+      toggleProjectState,
+      toggleProjectExpandedState,
+      reorderPinnedEntries,
+      projectVisibleSessions,
+      normalizePathInfo,
+      owningParentFolder,
+      workspaceDropPlan,
+    }
     return exports
   },
 })

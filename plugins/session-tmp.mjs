@@ -11,11 +11,18 @@ import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { recordParameterRewrite } from './approval-contract.mjs'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-session-tmp'
 
 const DEFAULTS = { enabled: true, staleHours: 24, fileTools: true }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('让同一会话（含子代理）的 Linux 沙箱命令共享独立 /tmp 目录。 / Share a per-session isolated /tmp directory across Linux bwrap commands and subagents.'),
+  staleHours: z.number().min(1).default(24).description('启动时清理超过指定小时数未更新的遗留临时目录。 / Clean up stale session /tmp directories older than this many hours on startup.'),
+  fileTools: z.boolean().default(true).description('同步映射文件工具中的 /tmp 路径到当前会话目录。 / Map /tmp paths in file tools to the same session directory.'),
+  baseDir: z.string().description('可选：自定义会话 /tmp 根目录。 / Optional custom root directory for session /tmp mounts.'),
+}))
 const record = createRecorder('session-tmp.log')
 
 export const baseDir = () => join(tmpdir(), `dsh-session-tmp-${process.getuid?.() ?? 'user'}`)

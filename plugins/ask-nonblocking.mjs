@@ -6,12 +6,16 @@
 import { readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { hostAnchors, hostImport } from './host-modules.mjs?v=0.2.26'
+import { hostAnchors, hostImport, optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-ask-nonblocking'
 
-const DEFAULTS = { timeout: 1 }
+const DEFAULTS = { enabled: true, timeout: 1 }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('将顶层会话的 ask_user_question 切换为非阻塞 timed 模式。 / Switch top-level ask_user_question to non-blocking timed mode.'),
+  timeout: z.number().min(0).default(1).description('提问返回 pending 前的等待秒数。 / Seconds to wait before returning pending to the agent.'),
+}))
 const record = createRecorder('ask-nonblocking.log')
 const PACKAGE_DIR = '@deepseek-ai+dsh-tool-ask-user@'
 
@@ -48,6 +52,7 @@ export function isTopLevelAgent(agent) {
 
 export function apply(ctx, config = {}) {
   const c = { ...DEFAULTS, ...config }
+  if (!c.enabled) return
   record({ event: 'loaded', config: c })
   let official
   const load = () => (official ??= (async () => {

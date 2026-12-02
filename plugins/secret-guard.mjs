@@ -5,12 +5,19 @@
 // - 拒绝参数里带完整令牌的工具调用，以及 `gh auth token`：GitHub 操作直接用已经登录好的 gh；
 // - 工具结果交给模型之前，把其中的令牌打码。
 // 日志只记录规则、工具和打码次数，从不记录令牌本身。
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-secret-guard'
 export const inject = ['systemPrompt']
 
-const DEFAULTS = { askGuard: true, callGuard: true, redact: true }
+const DEFAULTS = { enabled: true, askGuard: true, callGuard: true, redact: true }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('启用对话与工具调用的凭据三层防护。 / Enable three-layer credential protection for prompts, tool calls, and outputs.'),
+  askGuard: z.boolean().default(true).description('拦截向用户索要明文令牌或密码的提问。 / Block ask_user_question prompts that solicit plaintext tokens or passwords.'),
+  callGuard: z.boolean().default(true).description('拦截参数含明文令牌的工具调用及 gh auth token。 / Block tool calls containing literal secrets or `gh auth token`.'),
+  redact: z.boolean().default(true).description('在工具结果返回模型前自动打码已知凭据格式。 / Redact recognized credential patterns from tool outputs.'),
+}))
 const record = createRecorder('secret-guard.log')
 
 // 只认格式明确的凭据，避免误伤普通文本。
@@ -99,6 +106,7 @@ const PROMPT = 'Never ask the user for tokens, passwords or API keys, and never 
 export function apply(ctx, config = {}) {
   const c = { ...DEFAULTS, ...config }
   record({ event: 'loaded', config: c })
+  if (!c.enabled) return
 
   ctx.on('tools/pre-execute', (exec, next) => {
     let verdict

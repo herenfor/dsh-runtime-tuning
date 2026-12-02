@@ -5,8 +5,8 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.26'
-import { hostAnchors, hostImport } from './host-modules.mjs?v=0.2.26'
+import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.27'
+import { hostAnchors, hostImport, optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 import {
   APPROVAL_POST_REWRITE_MISMATCH_CODE,
@@ -27,6 +27,9 @@ import {
 
 export const name = 'dsh-runtime-tuning-approval-info'
 export const inject = ['tools', 'approval', 'typert', 'sessionController']
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('启用精简审批原因采集、多通道审批视图与审批后参数完整性校验。 / Enable compact approval metadata, multi-channel snapshots, and post-rewrite parameter verification.'),
+}))
 
 const record = createRecorder('approval-info.log')
 
@@ -781,45 +784,50 @@ export async function mountApprovalHooks(ctx, { snapshots = new ApprovalSnapshot
   return snapshots
 }
 
-export async function apply(ctx) {
+export async function apply(ctx, config = {}) {
+  if (config.enabled === false) return
   const snapshots = new ApprovalSnapshots()
   const anchors = hostAnchors(ctx)
   const HarnessErrorClass = await resolveHarnessErrorClass(anchors)
 
   if (ctx.typert && typeof ctx.typert.register === 'function') {
-    const protocol = await hostImport('dsh-typert-protocol', anchors)
-    class ApprovalInfo extends protocol.TypertRemoteService {
-      constructor(scope) { super(scope, 'runtimeTuningApproval') }
-      read(request) { return snapshots.read(request) }
-    }
-    const initializers = []
-    protocol.Remote({ resources: { session: (request) => request.sessionId } })(
-      ApprovalInfo.prototype.read,
-      { name: 'read', kind: 'method', static: false, private: false, addInitializer: (f) => initializers.push(f) },
-    )
-    const service = new ApprovalInfo(ctx)
-    for (const initialize of initializers) initialize.call(service)
-    const codec = (codecName, parse) => ({ mode: 'strict', typeSymbol: codecName, create: () => ({ parse }) })
-    ctx.typert.register({
-      package: '@herenfor/dsh-tune/approval-info',
-      face: 'host',
-      schemas: [],
-      model: { services: [], events: [], objects: [] },
-      invocations: [{
-        id: '@herenfor/dsh-tune/approval-info/read',
-        service: 'runtimeTuningApproval',
-        namespace: 'runtimeTuningApproval',
-        method: 'read',
-        invocation: { kind: 'direct' },
-        parameters: [{
-          name: 'request',
-          wire: 'request',
-          source: 'json',
-          codec: codec('ApprovalRead', parseApprovalReadRequest),
+    try {
+      const protocol = await hostImport('dsh-typert-protocol', anchors)
+      class ApprovalInfo extends protocol.TypertRemoteService {
+        constructor(scope) { super(scope, 'runtimeTuningApproval') }
+        read(request) { return snapshots.read(request) }
+      }
+      const initializers = []
+      protocol.Remote({ resources: { session: (request) => request.sessionId } })(
+        ApprovalInfo.prototype.read,
+        { name: 'read', kind: 'method', static: false, private: false, addInitializer: (f) => initializers.push(f) },
+      )
+      const service = new ApprovalInfo(ctx)
+      for (const initialize of initializers) initialize.call(service)
+      const codec = (codecName, parse) => ({ mode: 'strict', typeSymbol: codecName, create: () => ({ parse }) })
+      ctx.typert.register({
+        package: '@herenfor/dsh-tune/approval-info',
+        face: 'host',
+        schemas: [],
+        model: { services: [], events: [], objects: [] },
+        invocations: [{
+          id: '@herenfor/dsh-tune/approval-info/read',
+          service: 'runtimeTuningApproval',
+          namespace: 'runtimeTuningApproval',
+          method: 'read',
+          invocation: { kind: 'direct' },
+          parameters: [{
+            name: 'request',
+            wire: 'request',
+            source: 'json',
+            codec: codec('ApprovalRead', parseApprovalReadRequest),
+          }],
+          result: codec('ApprovalView', (value) => value),
         }],
-        result: codec('ApprovalView', (value) => value),
-      }],
-    })
+      })
+    } catch (error) {
+      record({ event: 'typert-unavailable', error: String(error).slice(0, 300) })
+    }
   }
 
   await mountApprovalHooks(ctx, { snapshots, HarnessErrorClass })

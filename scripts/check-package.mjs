@@ -7,10 +7,17 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import assert from 'node:assert/strict'
+import { checkVersionConsistency } from './bump-version.mjs'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const temp = mkdtempSync(join(tmpdir(), 'dsh-tune-package-'))
-const npm = (args) => execFileSync('npm', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const npmExecPath = process.env.npm_execpath
+const npm = (args) => npmExecPath
+  ? execFileSync(process.execPath, [npmExecPath, ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  : execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32' })
 try {
+  const consistency = checkVersionConsistency(root)
+  assert.deepEqual(consistency.mismatches, [], `version drift detected: ${JSON.stringify(consistency.mismatches)}`)
+  assert.ok(consistency.queryCount > 0, 'expected versioned ?v= cache-busting specifiers')
   const packRaw = JSON.parse(npm(['pack', '--json', '--pack-destination', temp]))
   const packed = Array.isArray(packRaw) ? packRaw[0] : Object.values(packRaw)[0]
   const names = packed.files.map(f => f.path)

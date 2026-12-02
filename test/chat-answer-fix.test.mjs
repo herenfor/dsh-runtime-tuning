@@ -169,7 +169,7 @@ test('替身真的在用才算：补丁打上、官方那行停用、我们这�
 
 test('findHostPackage 优先使用 profileContext.installAnchor / 目录 / wrapper 依赖，兼容 nanodsh 等外部启动器', () => {
   const noFs = { realpathSync: (p) => p, existsSync: () => false, readdirSync: () => [] }
-  const installAnchor = '/profiles/web/package.json'
+  const installAnchor = join('/profiles/web', 'package.json')
   const protocolPkg = '/profiles/web/node_modules/@deepseek-ai/dsh-typert-protocol/package.json'
   const nanodshBin = '/opt/nanodsh/bin/nanodsh'
   const resolveAnchorFirst = (from, req) => {
@@ -198,11 +198,11 @@ test('findHostPackage 优先使用 profileContext.installAnchor / 目录 / wrapp
 
   assert.deepEqual(
     hostAnchors({ profileContext: { installAnchor: '/p/anchor.json', dir: '/p' } }).slice(0, 2),
-    ['/p/anchor.json', '/p/package.json'],
+    ['/p/anchor.json', join('/p', 'package.json')],
   )
   assert.deepEqual(
     hostAnchors({ get: (k) => (k === 'profileContext' ? { installAnchor: '/g/anchor.json', dir: '/g' } : undefined) }).slice(0, 2),
-    ['/g/anchor.json', '/g/package.json'],
+    ['/g/anchor.json', join('/g', 'package.json')],
   )
 })
 

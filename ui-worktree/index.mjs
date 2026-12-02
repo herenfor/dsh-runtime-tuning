@@ -1,4 +1,4 @@
-import { hostImport } from '../plugins/host-modules.mjs?v=0.2.26'
+import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.27'
 import { createRecorder } from '../plugins/log.mjs'
 import {
   DEFAULT_COMMIT_LIMIT,
@@ -10,12 +10,11 @@ import {
   createWorktreeService,
 } from '../plugins/worktree-core.mjs'
 
-const { default: z } = await hostImport('schemastery')
 const record = createRecorder('worktree.log')
 
 export const name = 'dsh-runtime-tuning-worktree'
 
-export const Config = z.object({
+export const Config = await optionalSchema((z) => z.object({
   enabled: z.boolean()
     .default(true)
     .description(
@@ -30,7 +29,7 @@ export const Config = z.object({
       '按需切换到「Worktree + Commit 分叉图」视图时默认拉取的近期提交条数（5~50）。 / ' +
       'Default number of recent commits fetched on demand when switching to the Commit Fork DAG view (5-50).',
     ),
-})
+}))
 
 /** Register the read-only `/dsh-tune-worktree` authenticated prefix route on Host. */
 export function apply(ctx, config = {}) {

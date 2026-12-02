@@ -10,6 +10,7 @@ import { copyFileSync, mkdirSync, openSync, readSync, closeSync, rmSync } from '
 import { tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { recordParameterRewrite } from './approval-contract.mjs'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 import { replaceInStrings } from './session-tmp.mjs'
 
@@ -17,6 +18,11 @@ export const name = 'dsh-runtime-tuning-fs-view'
 export const inject = ['fs']
 
 const DEFAULTS = { enabled: true, editSync: true, imageSniff: true }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('启用文件编辑版本对齐与图片真实格式嗅探。 / Enable edit version synchronization and image format sniffing.'),
+  editSync: z.boolean().default(true).description('edit 遇到未读/过期版本时自动对齐当前文件版本。 / Automatically align file version on unread or stale edit intents.'),
+  imageSniff: z.boolean().default(true).description('read_image 按文件头真实格式读取，避免扩展名不符报错。 / Sniff image magic bytes for read_image when extensions mismatch.'),
+}))
 const record = createRecorder('fs-view.log')
 
 /**

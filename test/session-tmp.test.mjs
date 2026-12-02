@@ -10,7 +10,7 @@ process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'session-tmp-home-'))
 const { apply, createRoots, mapToolArgs, rebindTmp, sweepStale, toSessionPath, unmapResult } = await import('../plugins/session-tmp.mjs')
 const linuxOnly = { skip: process.platform !== 'linux' && 'bwrap /tmp rebinding is Linux-only' }
 
-test('absolute workspace paths under /tmp stay host paths while other /tmp paths remain session-private', () => {
+test('absolute workspace paths under /tmp stay host paths while other /tmp paths remain session-private', linuxOnly, () => {
   const dir = '/tmp/dsh-session-tmp-1000/session'
   const workspaces = ['/tmp/project']
   assert.equal(toSessionPath('/tmp/project/file.txt', dir, workspaces), '/tmp/project/file.txt')
@@ -47,7 +47,7 @@ test('sweepStale 只删超过时限的子目录', () => {
   assert.deepEqual(readdirSync(base), ['new'])
 })
 
-test('文件工具的 /tmp 参数换成对话目录，别的路径和已换过的不动', () => {
+test('文件工具的 /tmp 参数换成对话目录，别的路径和已换过的不动', linuxOnly, () => {
   const dir = '/tmp/dsh-session-tmp-1000/s1'
   assert.equal(toSessionPath('/tmp/a/b.png', dir), `${dir}/a/b.png`)
   assert.equal(toSessionPath('/tmp', dir), dir)

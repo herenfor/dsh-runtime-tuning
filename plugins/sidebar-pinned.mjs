@@ -1,5 +1,27 @@
 export const PINNED_STORAGE_KEY = 'dsh.tune.sidebar-pinned.v1'
 export const DEFAULT_WORKSPACE_DIRECTORY = 'default-workspace'
+export const VIEW_STORAGE_KEY_PREFIX = 'dsh.workspace.view.v'
+export const DEFAULT_VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
+
+/** Pick the highest-versioned `dsh.workspace.view.v<N>` key present in storage (falls back to v5). */
+export function findWorkspaceViewKey(storage) {
+  if (!storage || typeof storage.length !== 'number' || typeof storage.key !== 'function') {
+    return DEFAULT_VIEW_STORAGE_KEY
+  }
+  let bestKey = DEFAULT_VIEW_STORAGE_KEY
+  let bestVersion = -1
+  for (let i = 0; i < storage.length; i += 1) {
+    const k = storage.key(i)
+    const match = typeof k === 'string' ? /^dsh\.workspace\.view\.v(\d+)$/.exec(k) : null
+    if (!match) continue
+    const ver = Number(match[1])
+    if (Number.isFinite(ver) && ver > bestVersion) {
+      bestVersion = ver
+      bestKey = k
+    }
+  }
+  return bestKey
+}
 
 export function emptyPinnedState() {
   return { projects: [], order: [], expanded: {} }

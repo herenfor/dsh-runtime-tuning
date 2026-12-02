@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.26'
+import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.27'
 
 const SELF_ANCHOR = fileURLToPath(new URL('./host-modules.mjs', import.meta.url))
 
@@ -44,4 +44,30 @@ export const hostDirectory = (name, ctxOrEntry) => findHostPackage(hostAnchors(c
 export function hostImport(name, ctxOrEntry) {
   const directory = hostDirectory(name, ctxOrEntry)
   return import(pathToFileURL(createRequire(join(directory, 'package.json')).resolve(`@deepseek-ai/${name}`)).href)
+}
+
+/** Safe wrapper around `hostImport` that returns `undefined` instead of throwing when a host package is absent or renamed. */
+export async function tryHostImport(name, ctxOrEntry, onError) {
+  try {
+    return await hostImport(name, ctxOrEntry)
+  } catch (error) {
+    try { onError?.(error) } catch {}
+    return undefined
+  }
+}
+
+/**
+ * Build a Cordis / schemastery `Config` schema when the running host exposes `@deepseek-ai/schemastery`.
+ * Returns `undefined` cleanly in standalone test runs or if a future DSH release changes schemastery.
+ */
+export async function optionalSchema(build, ctxOrEntry, onError) {
+  const mod = await tryHostImport('schemastery', ctxOrEntry, onError)
+  const z = mod?.default ?? mod
+  if (!z || typeof z.object !== 'function') return undefined
+  try {
+    return build(z)
+  } catch (error) {
+    try { onError?.(error) } catch {}
+    return undefined
+  }
 }

@@ -11,12 +11,19 @@
 // 只管顶层会话（子代理的最后一步要交回父会话）。界面只把最后一步当回答，所以要 chat-answer-fix 的收尾补丁生效时才开（auto）。
 // DSH 重启后内存里的清单丢失，下一次 todo_write 之前不会提醒。
 import { randomUUID } from 'node:crypto'
-import { chatFixActive, prepareChatFix } from './chat-answer-fix.mjs?v=0.2.26'
+import { chatFixActive, prepareChatFix } from './chat-answer-fix.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-todo-reminder'
 
 const DEFAULTS = { enabled: true, stepsSinceWrite: 15, stepsBetweenReminders: 15, closingCheck: 'auto' }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('任务清单长期未更新或轮次收尾未对齐时提醒模型更新。 / Remind the agent to refresh stale or unfinished todo lists.'),
+  stepsSinceWrite: z.number().min(1).default(15).description('距上次 todo_write 经过多少工具步后提醒。 / Tool steps since last todo_write before reminding.'),
+  stepsBetweenReminders: z.number().min(1).default(15).description('两次清单提醒之间的最小间隔步数。 / Minimum tool steps between repeated reminders.'),
+  closingCheck: z.union([z.const('auto'), z.boolean()]).default('auto').description('结束本轮前未完成清单的收尾补齐检查（auto 依赖聊天回答补丁）。 / Pre-close todo reconciliation check (auto requires chat-answer-fix).'),
+}))
 const record = createRecorder('todo-reminder.log')
 const MARK = { completed: 'x', in_progress: '>', pending: ' ' }
 const listOf = (todos) => todos.map((todo) => `- [${MARK[todo.status] ?? ' '}] ${todo.content}${todo.status === 'in_progress' ? ' (in progress)' : ''}`)

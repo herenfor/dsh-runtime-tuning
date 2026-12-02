@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import {
-  normalizePinnedState, owningParentFolder, pathNamespace, projectVisibleSessions,
+  findWorkspaceViewKey, normalizePathInfo, normalizePinnedState, owningParentFolder, pathNamespace, projectVisibleSessions,
   reconcilePinnedOrder, reorderPinnedEntries, toggleProject, toggleProjectExpanded,
   workspaceDropAnchor, workspaceDropPlan,
 } from '../plugins/sidebar-pinned.mjs'
@@ -797,4 +797,51 @@ test('mounts above sidebar.workspaces in regionArea and hides entire HoverCard-w
   assert.equal(w3Sec.getAttribute('data-runtime-workspace-drop'), 'after')
   document.emit('drop', makeEv(w3Row, 290))
   assert.deepEqual(calls, [['w2', undefined]])
+})
+
+test('findWorkspaceViewKey picks highest dsh.workspace.view.v<N> key and stays in parity with client.js', () => {
+  const mkStorage = (keys) => ({
+    length: keys.length,
+    key: (i) => keys[i] ?? null,
+    getItem: () => null,
+    setItem: () => {},
+  })
+  assert.equal(findWorkspaceViewKey(mkStorage([])), 'dsh.workspace.view.v5')
+  assert.equal(findWorkspaceViewKey(mkStorage(['dsh.workspace.view.v4', 'dsh.workspace.view.v6', 'dsh.workspace.view.v5'])), 'dsh.workspace.view.v6')
+  assert.equal(findWorkspaceViewKey(mkStorage(['dsh.workspace.view.v10', 'dsh.workspace.view.v2'])), 'dsh.workspace.view.v10')
+
+  const clientSrc = readFileSync(join(process.cwd(), 'ui-sidebar-pinned', 'client.js'), 'utf8')
+  let loaded
+  const lsKeys = ['dsh.workspace.view.v5', 'dsh.workspace.view.v7']
+  const sandbox = {
+    window: { __ModuleLoader__: { load(spec) { loaded = spec.factory(() => ({ createElement: () => null })) } } },
+    localStorage: mkStorage(lsKeys),
+    console, Map, Set, Object, Array, Number, String, Boolean, JSON, Math, RegExp, Date, Error,
+  }
+  vm.runInNewContext(clientSrc, sandbox, { filename: 'ui-sidebar-pinned/client.js' })
+  const client = loaded.__internal
+  assert.equal(client.findWorkspaceViewKey(), 'dsh.workspace.view.v7')
+
+  // Parity checks between plugins/sidebar-pinned.mjs and ui-sidebar-pinned/client.js
+  const plain = (v) => JSON.parse(JSON.stringify(v))
+  const raw = { projects: ['p1', 'p2', 'p1'], order: ['session:s1', 'workspace:p1'], expanded: { p1: false } }
+  assert.deepEqual(plain(client.normalizePinnedState(raw)), plain(normalizePinnedState(raw)))
+  assert.deepEqual(plain(client.reconcilePinnedOrder(raw, ['s1', 's2'], ['p1'])), plain(reconcilePinnedOrder(raw, ['s1', 's2'], ['p1'])))
+  assert.deepEqual(plain(client.toggleProjectState(raw, 'p3')), plain(toggleProject(raw, 'p3')))
+  assert.deepEqual(plain(client.toggleProjectExpandedState(raw, 'p1')), plain(toggleProjectExpanded(raw, 'p1')))
+  assert.deepEqual(plain(client.reorderPinnedEntries(['workspace:p1', 'session:s1', 'workspace:p2'], 'workspace:p2', 'workspace:p1', 'before')),
+    plain(reorderPinnedEntries(['workspace:p1', 'session:s1', 'workspace:p2'], 'workspace:p2', 'workspace:p1', 'before')))
+  for (const p of ['C:\\Code\\App', '\\\\wsl.localhost\\Ubuntu\\home\\u\\repo', '/mnt/c/Users/u/repo', '/home/u/repo']) {
+    assert.deepEqual(plain(client.normalizePathInfo(p)), plain(normalizePathInfo(p)))
+  }
+  const workspaces = [
+    { workspaceId: 'w1', path: '/home/u/projects' },
+    { workspaceId: 'w2', path: '/home/u/projects/a' },
+    { workspaceId: 'w3', path: '/home/u/projects/b' },
+    { workspaceId: 'w4', path: 'C:\\code\\win' },
+  ]
+  assert.deepEqual(
+    plain(client.workspaceDropPlan(workspaces, 'w2', 'w3', 'after', { nested: true })),
+    plain(workspaceDropPlan(workspaces, 'w2', 'w3', 'after', { nested: true })),
+  )
 })

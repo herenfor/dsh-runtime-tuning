@@ -11,11 +11,18 @@
 import { chmodSync, mkdirSync, realpathSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-secret-files'
 
 const DEFAULTS = { enabled: true, groups: ['dsh', 'cloud', 'registry'], extraPaths: [], allowPaths: [] }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('在沙箱与文件工具中遮蔽常见凭据目录。 / Mask credential files and directories in sandboxes and file tools.'),
+  groups: z.array(z.string()).default(['dsh', 'cloud', 'registry']).description('启用的凭据路径分组（可选 dsh / cloud / registry / git / npm）。 / Credential path groups to mask (dsh, cloud, registry, git, npm).'),
+  extraPaths: z.array(z.string()).default([]).description('额外需要遮蔽的绝对路径列表。 / Additional absolute paths to mask.'),
+  allowPaths: z.array(z.string()).default([]).description('从遮蔽规则中放行的绝对路径白名单。 / Absolute paths exempted from masking.'),
+}))
 const record = createRecorder('secret-files.log')
 const CACHE_MS = 60_000
 export const NOTE_NAME = 'HIDDEN-BY-DSH.txt'

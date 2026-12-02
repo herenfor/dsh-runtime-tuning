@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'secret-files-home-'))
@@ -18,7 +18,7 @@ test('bwrap：文件盖成说明、目录盖成只放说明的只读目录，都
   assert.deepEqual(maskArgv(BWRAP, targets, '/n/HIDDEN-BY-DSH.txt'), [
     ...BWRAP.slice(0, 11),
     '--ro-bind', '/n/HIDDEN-BY-DSH.txt', '/h/.aws/credentials',
-    '--tmpfs', '/h/.config/gcloud', '--ro-bind', '/n/HIDDEN-BY-DSH.txt', '/h/.config/gcloud/HIDDEN-BY-DSH.txt', '--remount-ro', '/h/.config/gcloud',
+    '--tmpfs', '/h/.config/gcloud', '--ro-bind', '/n/HIDDEN-BY-DSH.txt', join('/h/.config/gcloud', 'HIDDEN-BY-DSH.txt'), '--remount-ro', '/h/.config/gcloud',
     '--', 'bash', '-c', 'x',
   ])
 })
@@ -34,14 +34,15 @@ test('Seatbelt：在规则末尾追加 deny file-read*；Landlock 和没有 -- �
 })
 
 test('候选路径：默认三组，git 组要显式打开；WSL 下加上 Windows 用户目录；DSH_HOME 改过时跟着走', () => {
-  const c = { groups: ['dsh', 'cloud', 'registry'], extraPaths: ['/opt/key.pem', 'relative/ignored'] }
+  const extra = resolve('/opt/key.pem')
+  const c = { groups: ['dsh', 'cloud', 'registry'], extraPaths: [extra, 'relative/ignored'] }
   const paths = candidatePaths(c, { home: '/h', dshHome: '/d', wsl: true, windowsUsers: ['u'] })
-  assert.ok(paths.includes('/d/.credentials.yaml'))
-  assert.ok(paths.includes('/h/.aws/credentials'))
-  assert.ok(paths.includes('/mnt/c/Users/u/AppData/Roaming/gcloud'))
-  assert.ok(paths.includes('/opt/key.pem'))
+  assert.ok(paths.includes(join('/d', '.credentials.yaml')))
+  assert.ok(paths.includes(join('/h', '.aws/credentials')))
+  assert.ok(paths.includes(join('/mnt/c/Users', 'u', 'AppData/Roaming/gcloud')))
+  assert.ok(paths.includes(extra))
   assert.ok(!paths.some((p) => p.includes('.ssh') || p.includes('gh/hosts') || p.includes('relative')))
-  assert.ok(candidatePaths({ groups: ['git'], extraPaths: [] }, { home: '/h', wsl: false }).includes('/h/.ssh'))
+  assert.ok(candidatePaths({ groups: ['git'], extraPaths: [] }, { home: '/h', wsl: false }).includes(join('/h', '.ssh')))
 })
 
 test('只留存在的路径，解析软链接、去重，allowPaths 放行', () => {
@@ -49,24 +50,25 @@ test('只留存在的路径，解析软链接、去重，allowPaths 放行', () 
   mkdirSync(join(home, '.aws'))
   writeFileSync(join(home, '.aws/credentials'), 'k')
   mkdirSync(join(home, 'gcloud'))
-  symlinkSync(join(home, 'gcloud'), join(home, 'link'))
+  symlinkSync(join(home, 'gcloud'), join(home, 'link'), process.platform === 'win32' ? 'junction' : undefined)
   const got = existingTargets([join(home, '.aws/credentials'), join(home, 'gcloud'), join(home, 'link'), join(home, 'missing')])
   assert.deepEqual(got, [{ path: join(home, '.aws/credentials'), dir: false }, { path: join(home, 'gcloud'), dir: true }])
   assert.deepEqual(existingTargets([join(home, '.aws/credentials')], [join(home, '.aws')]), [])
 })
 
 test('文件工具：读写遮挡的文件、目录里的文件、搜上级目录都拦；glob 和别的路径不拦', () => {
-  const exec = (name, args) => ({ name, arguments: args, agent: { session: { header: { cwd: '/h/proj' } } } })
+  const hostTargets = [{ path: resolve('/h/.aws/credentials'), dir: false }, { path: resolve('/h/.config/gcloud'), dir: true }]
+  const exec = (name, args) => ({ name, arguments: args, agent: { session: { header: { cwd: resolve('/h/proj') } } } })
   const real = (p) => p
-  assert.equal(blockedTarget(exec('read', { file_path: '/h/.aws/credentials' }), targets, real), targets[0])
-  assert.equal(blockedTarget(exec('open_sidebar', { path: '/h/.aws/credentials' }), targets, real), targets[0])
-  assert.equal(blockedTarget(exec('open_sidebar', { path: 'docs/report.html' }), targets, real), undefined)
-  assert.equal(blockedTarget(exec('read', { file_path: '../.config/gcloud/creds.db' }), targets, real), targets[1])
-  assert.equal(blockedTarget(exec('write', { file_path: '/h/.config/gcloud/new' }), targets, real), targets[1])
-  assert.equal(blockedTarget(exec('grep', { pattern: 'x', path: '/h' }), targets, real), targets[0])
-  assert.equal(blockedTarget(exec('grep', { pattern: 'x' }), targets, real), undefined)
-  assert.equal(blockedTarget(exec('glob', { pattern: '**', path: '/h' }), targets, real), undefined)
-  assert.equal(blockedTarget(exec('read', { file_path: 'src/a.ts' }), targets, real), undefined)
+  assert.equal(blockedTarget(exec('read', { file_path: resolve('/h/.aws/credentials') }), hostTargets, real), hostTargets[0])
+  assert.equal(blockedTarget(exec('open_sidebar', { path: resolve('/h/.aws/credentials') }), hostTargets, real), hostTargets[0])
+  assert.equal(blockedTarget(exec('open_sidebar', { path: 'docs/report.html' }), hostTargets, real), undefined)
+  assert.equal(blockedTarget(exec('read', { file_path: '../.config/gcloud/creds.db' }), hostTargets, real), hostTargets[1])
+  assert.equal(blockedTarget(exec('write', { file_path: resolve('/h/.config/gcloud/new') }), hostTargets, real), hostTargets[1])
+  assert.equal(blockedTarget(exec('grep', { pattern: 'x', path: resolve('/h') }), hostTargets, real), hostTargets[0])
+  assert.equal(blockedTarget(exec('grep', { pattern: 'x' }), hostTargets, real), undefined)
+  assert.equal(blockedTarget(exec('glob', { pattern: '**', path: resolve('/h') }), hostTargets, real), undefined)
+  assert.equal(blockedTarget(exec('read', { file_path: 'src/a.ts' }), hostTargets, real), undefined)
 })
 
 test('L2：真实 DSH 沙箱 + bwrap，和 session-tmp 一起装：凭据读不到、别的文件照常、/tmp 照常共用（本机宿主）', linuxOnly, async (t) => {

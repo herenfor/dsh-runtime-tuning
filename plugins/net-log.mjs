@@ -4,11 +4,16 @@
 // Node 的 undici 把每个请求的阶段和错误发布在 diagnostics_channel 上（全进程共享，DSH 自带的 undici 也发布到同名频道）。
 // 这里只订阅、不改请求；只记目标主机、路径（不含查询串）、走到哪一步、耗时和错误码/错误信息，不记请求头和内容。
 import dc from 'node:diagnostics_channel'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-net-log'
 
 const DEFAULTS = { enabled: true, hosts: ['deepseek.com'] }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('记录模型服务网络层请求失败阶段与错误链。 / Record network transport failure stages and error chains for model requests.'),
+  hosts: z.array(z.string()).default(['deepseek.com']).description('需要监听的主机后缀白名单。 / Hostname suffixes to monitor via undici diagnostics channels.'),
+}))
 const record = createRecorder('net-log.log')
 
 const hostOf = (origin) => { try { return new URL(String(origin)).hostname } catch { return '' } }

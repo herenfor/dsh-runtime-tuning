@@ -1,6 +1,10 @@
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-responses-text-recovery'
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('在 OpenAI Responses 流结束前补发缺失的 assistant 文本收尾事件。 / Recover missing assistant output_item.done text events before Responses SSE completion.'),
+}))
 
 const record = createRecorder('responses-text-recovery.log')
 const FRAME_BREAK = /(?:\r\n|\r(?!\n)|\n){2}/g

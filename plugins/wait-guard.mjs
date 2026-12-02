@@ -28,18 +28,38 @@
 // 封顶依赖“到点转后台”；如果被封顶的命令到点被杀（promoteOnTimeout 关掉了），就停用封顶。
 import { randomUUID } from 'node:crypto'
 import { recordParameterRewrite } from './approval-contract.mjs'
-import { chatFixActive, prepareChatFix } from './chat-answer-fix.mjs?v=0.2.26'
+import { chatFixActive, prepareChatFix } from './chat-answer-fix.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-wait-guard'
 export const inject = ['systemPrompt', 'tools']
 
 const DEFAULTS = {
+  enabled: true,
   maxSleepSeconds: 5, maxBlockingWaitMs: 15000, jobsDefaultWaitMs: 30000, maxForegroundTimeoutMs: 30000,
   silentClamp: true, topLevelOnly: true,
   wakeup: true, backstopFactor: 2, maxBackstopWakes: 2, maxExpectedMinutes: 240, undeclaredMinutes: 30,
   concludeTurn: 'auto', turnEndAudit: true, jobNotes: true,
 }
+
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('启用慢命令等待治理、后台转入与兜底唤醒。 / Enable foreground wait clamping, background job auditing, and backstop wakeups.'),
+  maxSleepSeconds: z.number().min(0).default(5).description('前台命令允许的最长 sleep 秒数（0 表示不拦）。 / Max foreground sleep duration in seconds (0 disables).'),
+  maxBlockingWaitMs: z.number().min(0).default(15000).description('job_output 阻塞等待上限（毫秒）。 / Max blocking wait for job_output in milliseconds.'),
+  jobsDefaultWaitMs: z.number().min(0).default(30000).description('DSH 默认 job_output 等待毫秒数基准。 / Assumed default job_output wait timeout in milliseconds.'),
+  maxForegroundTimeoutMs: z.number().min(0).default(30000).description('前台 bash/pwsh 命令超时封顶（毫秒，0 不封顶）。 / Cap foreground bash/pwsh timeout in ms (0 disables).'),
+  silentClamp: z.boolean().default(true).description('静默压低超时参数并转后台，而非直接报错拒绝。 / Silently clamp timeouts to transition to background instead of rejecting.'),
+  topLevelOnly: z.boolean().default(true).description('仅对顶层会话生效，不限制子代理。 / Apply wait rules to top-level agents only.'),
+  wakeup: z.boolean().default(true).description('启用后台任务超时兜底唤醒。 / Enable backstop wakeups when background jobs stall.'),
+  backstopFactor: z.number().min(1).default(2).description('按预计耗时倍数触发兜底唤醒。 / Multiplier of expected minutes before backstop wakeup.'),
+  maxBackstopWakes: z.number().min(0).default(2).description('单次等待最多连续兜底唤醒次数。 / Max consecutive backstop wakeups per wait.'),
+  maxExpectedMinutes: z.number().min(1).default(240).description('task_status 预计等待分钟数上限。 / Upper bound on task_status expectedMinutes.'),
+  undeclaredMinutes: z.number().min(0).default(30).description('未声明 task_status 时有后台任务的硬保底分钟数。 / Fallback wakeup minutes when background jobs run undeclared.'),
+  concludeTurn: z.union([z.const('auto'), z.boolean()]).default('auto').description('task_status 同条回复是否直接结束本轮（auto 依赖聊天回答补丁）。 / Whether task_status concludes the turn immediately (auto requires chat-answer-fix).'),
+  turnEndAudit: z.boolean().default(true).description('轮次结束前清点未认领的后台任务。 / Audit unclaimed running background jobs at turn end.'),
+  jobNotes: z.boolean().default(true).description('查进程/重复起脚本时附带真实后台任务表提示。 / Append runtime job table facts on ps or duplicate script launches.'),
+}))
 // deferContext 收的是一条完整的 user 消息，不是字符串：DSH 下一步会读 source.kind，传字符串会让这一轮报错中断。
 export const contextMessage = (text, summary) => ({
   id: randomUUID(), role: 'user',
@@ -426,6 +446,7 @@ export const resolveConclude = (value, answerVisible) => value === 'auto' ? answ
 
 export function apply(ctx, config = {}) {
   const c = { ...DEFAULTS, ...config }
+  if (!c.enabled) return
   c.concludeTurn = resolveConclude(c.concludeTurn, () => {
     try { return chatFixActive(ctx.loader?.entries?.(), prepareChatFix().patched) } catch { return false }
   })

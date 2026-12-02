@@ -6,11 +6,17 @@
 // 提醒里说明"不带工具调用的回复会结束这一轮"，避免模型停下来汇报；每次提醒后的第一条回复记进日志，看模型怎么回应。
 // 只读会话事件、只用 tools/execute 的 deferContext，不改官方工具和提示词，不限制思考。
 import { randomUUID } from 'node:crypto'
+import { optionalSchema } from './host-modules.mjs?v=0.2.27'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-progress-note'
 
 const DEFAULTS = { enabled: true, minutes: 3, minSteps: 3 }
+export const Config = await optionalSchema((z) => z.object({
+  enabled: z.boolean().default(true).description('长任务连续静默执行时提醒模型顺带汇报进展。 / Remind the agent to share brief progress notes during silent multi-step runs.'),
+  minutes: z.number().min(0).default(3).description('连续无可见正文超过多少分钟后提醒（0 表示关闭）。 / Minutes without visible assistant text before reminding (0 disables).'),
+  minSteps: z.number().min(1).default(3).description('触发提醒前至少需要经过的工具步数。 / Minimum tool-call steps required before reminding.'),
+}))
 const record = createRecorder('progress-note.log')
 
 export function noteText(minutes) {

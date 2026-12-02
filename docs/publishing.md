@@ -1,6 +1,6 @@
 # 测试版与正式版发布
 
-当前发布版本为 **`0.2.26`**。GitHub Release 分发源码与安装包，npm 分发包；两者分别发布。实测版本与范围集中见 [README](../README.md#已测版本)。
+当前发布版本为 **`0.2.27`**。GitHub Release 分发源码与安装包，npm 分发包；两者分别发布。实测版本与范围集中见 [README](../README.md#已测版本)。
 
 ## 版本与通道
 
@@ -17,9 +17,9 @@
 由所有者在 WSL 仓库根目录执行。先提交并推送代码，让 main 工作区干净且与 origin/main 一致：
 
 ```bash
-scripts/release.sh 0.2.26 --dry-run
+scripts/release.sh 0.2.27 --dry-run
 npm login                        # 登录过期时执行
-scripts/release.sh 0.2.26 --local
+scripts/release.sh 0.2.27 --local
 ```
 
 脚本先跑单元测试和实际打包安装检查，将当前 Beta 发布到 `beta`，保留 `latest`。确认 registry 可查后才创建并推送版本标签；如果 GitHub 发布已创建同一提交的标签，会直接复用。
@@ -34,7 +34,15 @@ dsh plugin --profile web add @herenfor/dsh-tune@beta
 
 ## 下一轮与正式版
 
-每次源码变化使用新版本，例如 `0.2.19-beta.2`。正式发布时将 package.json 版本改为 `0.2.19`，同步 README 和更新记录，完成检查、提交和推送，然后执行相应版本的 `scripts/release.sh ... --local`，脚本会使用 `latest`。
+每次源码变化使用新版本，例如 `0.2.27` 或 `0.3.0-rc.1`。一键同步根 `package.json`、全部子 UI 包与 ESM 热更新 `?v=` 后缀：
+
+```bash
+npm run bump -- 0.2.27 --dry-run
+npm run bump -- 0.2.27
+npm run check:compat -- /path/to/dsh   # 升级 DSH 宿主（如 0.2.3-rc）前先扫一遍兼容性
+```
+
+再同步 README 和更新记录，完成检查、提交和推送，然后执行相应版本的 `scripts/release.sh ... --local`，脚本会按版本后缀自动选择 `latest` / `beta` / `next`。
 
 脚本不会自动更新已安装插件。发布失败可修复后重跑；如果 npm 已有同版本，会先核对包的完整性，不覆盖已有包。版本号每次发布只能使用一次。
 
