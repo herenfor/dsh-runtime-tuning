@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -64,12 +64,12 @@ test('L1: sanitizeSlug, branch/ref validation, path resolution, and runManageGit
 
   assert.equal(
     MANAGE_CORE.resolveWorktreeTargetPath({
-      repoRoot: '/code/demo',
+      repoRoot: resolve('/code/demo'),
       repoName: 'demo',
-      commonDir: '/code/demo/.git',
+      commonDir: resolve('/code/demo/.git'),
       branch: 'feat/x',
     }),
-    '/code/demo-wt/feat-x',
+    resolve('/code/demo-wt/feat-x'),
   )
   assert.throws(() => MANAGE_CORE.resolveWorktreeTargetPath({
     repoRoot: '/code/demo',
@@ -93,7 +93,7 @@ test('L1: sanitizeSlug, branch/ref validation, path resolution, and runManageGit
 })
 
 test('L1: real git create, branch-in-use guard, dual-gate preflight/remove, and prune', async () => {
-  const tmp = mkdtempSync(join(tmpdir(), 'wtm-real-'))
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wtm-real-')))
   try {
     const repo = join(tmp, 'demo')
     mkdirSync(repo)

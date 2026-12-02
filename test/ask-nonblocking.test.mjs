@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { findOfficialAskUser, isTopLevelAgent } from '../plugins/ask-nonblocking.mjs'
 
 const store = '/x/node_modules/.pnpm'
@@ -11,13 +12,13 @@ test('用正在运行的 dsh 旁边链接的那一份，store 里留着旧版本
   const linked = `${store}/@deepseek-ai+dsh-tool-ask-user@0.2.1-rc.5_new/node_modules/@deepseek-ai/dsh-tool-ask-user`
   const follow = async (p) => (p.endsWith('/dsh-tool-ask-user') ? linked : p)
   const read = async () => ['@deepseek-ai+dsh-tool-ask-user@0.2.1-rc.4_old', '@deepseek-ai+dsh-tool-ask-user@0.2.1-rc.5_new']
-  assert.equal(await findOfficialAskUser(bin, read, follow), `${linked}/lib/index.js`)
+  assert.equal(await findOfficialAskUser(bin, read, follow), join(linked, 'lib/index.js'))
 })
 
 test('在宿主 pnpm 仓库里找到唯一的官方 dsh-tool-ask-user', async () => {
   const read = async () => ['@deepseek-ai+dsh@0.2.1_abc', '@deepseek-ai+dsh-tool-ask-user@0.2.1_def', 'zod@3']
   assert.equal(await findOfficialAskUser(bin, read, resolve),
-    `${store}/@deepseek-ai+dsh-tool-ask-user@0.2.1_def/node_modules/@deepseek-ai/dsh-tool-ask-user/lib/index.js`)
+    join(store, '@deepseek-ai+dsh-tool-ask-user@0.2.1_def', 'node_modules/@deepseek-ai/dsh-tool-ask-user/lib/index.js'))
 })
 
 test('找不到或不止一份时报错，交给调用方保持阻塞版', async () => {
@@ -25,7 +26,7 @@ test('找不到或不止一份时报错，交给调用方保持阻塞版', async
   await assert.rejects(findOfficialAskUser(bin, async () => ['@deepseek-ai+dsh-tool-ask-user@1', '@deepseek-ai+dsh-tool-ask-user@2'], resolve), /found 2/)
   await assert.rejects(findOfficialAskUser('/usr/lib/dsh/bin.js', async () => [], resolve), /not a pnpm install/)
   const uniquePkg = '@deepseek-ai+dsh-tool-ask-user@0.2.1_def'
-  const expected = `${store}/${uniquePkg}/node_modules/@deepseek-ai/dsh-tool-ask-user/lib/index.js`
+  const expected = join(store, uniquePkg, 'node_modules/@deepseek-ai/dsh-tool-ask-user/lib/index.js')
   assert.equal(await findOfficialAskUser(['/usr/lib/nanodsh/bin.js', bin], async () => [uniquePkg], resolve), expected)
 })
 

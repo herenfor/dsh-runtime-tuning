@@ -9,7 +9,7 @@ process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'tuned-'))
 const { findHostPackage } = await import('../plugins/chat-answer-fix.mjs')
 const { TEXT, apply, resolvePresetConfig } = await import('../plugins/tool-use-prompt.mjs')
 
-const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const tuned = patch.slice(patch.indexOf('- id: runtime-tuning-preset-tuned'))
 
 test('tool-use-prompt 只加一段工具使用规则，不限制思考', () => {

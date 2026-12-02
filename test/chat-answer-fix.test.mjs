@@ -49,9 +49,9 @@ test('先用 dsh 旁边链接的那一份，没有再在仓库里找唯一的一
   assert.equal(findHostPackage(bin, 'dsh-client-ui-chat', linked), '/s/.pnpm/chat@new')
   const scan = (names) => ({ realpathSync: (p) => p, existsSync: () => false, readdirSync: () => names })
   assert.equal(findHostPackage(bin, 'dsh-client-ui-chat', scan(['@deepseek-ai+dsh-client-ui-chat@1_y'])),
-    '/s/.pnpm/@deepseek-ai+dsh-client-ui-chat@1_y/node_modules/@deepseek-ai/dsh-client-ui-chat')
+    join('/s/.pnpm', '@deepseek-ai+dsh-client-ui-chat@1_y', 'node_modules/@deepseek-ai', 'dsh-client-ui-chat'))
   assert.equal(findHostPackage(bin, 'dsh-client-ui-chat', scan(['@deepseek-ai+dsh-client-ui-chat@0_old', '@deepseek-ai+dsh-client-ui-chat@1_new'])),
-    '/s/.pnpm/@deepseek-ai+dsh-client-ui-chat@1_new/node_modules/@deepseek-ai/dsh-client-ui-chat')  // 与 dsh@1 同版本
+    join('/s/.pnpm', '@deepseek-ai+dsh-client-ui-chat@1_new', 'node_modules/@deepseek-ai', 'dsh-client-ui-chat'))  // 与 dsh@1 同版本
   assert.throws(() => findHostPackage(bin, 'dsh-client-ui-chat', scan(['@deepseek-ai+dsh-client-ui-chat@2_a', '@deepseek-ai+dsh-client-ui-chat@3_b'])), /found 0/)
 })
 
@@ -185,7 +185,7 @@ test('findHostPackage 优先使用 profileContext.installAnchor / 目录 / wrapp
     '/profiles/web/node_modules/@deepseek-ai/dsh-typert-protocol',
   )
 
-  const dshEntryPkg = '/opt/nanodsh/node_modules/@deepseek-ai/dsh/package.json'
+  const dshEntryPkg = join('/opt/nanodsh/node_modules/@deepseek-ai/dsh', 'package.json')
   const resolveViaWrapper = (from, req) => {
     if (from === nanodshBin && req === '@deepseek-ai/dsh/package.json') return dshEntryPkg
     if (from === dshEntryPkg && req === '@deepseek-ai/dsh-typert-protocol/package.json') return protocolPkg
