@@ -389,13 +389,23 @@ async function listNormalizedWorktrees(repoCwd, { runGitFn, realpathFn, signal }
   })
 }
 
+function comparablePath(p) {
+  if (typeof p !== 'string' || p.length === 0) return ''
+  const resolved = resolve(p)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 async function resolveTargetWorktree(worktrees, rawWorktreePath, { realpathFn }) {
   const resolved = resolveHostPath(rawWorktreePath)
   const normTarget = await normalizeExistingPath(resolved, { realpathFn })
+  const targetCmp = comparablePath(resolved)
+  const targetRealCmp = normTarget.realPath ? comparablePath(normTarget.realPath) : ''
   return (
-    worktrees.find((wt) => wt.path === rawWorktreePath || wt.path === resolved) ||
+    worktrees.find((wt) => wt.path === rawWorktreePath || wt.path === resolved || comparablePath(wt.path) === targetCmp) ||
     (normTarget.realPath
-      ? worktrees.find((wt) => wt.realPath === normTarget.realPath || wt.path === normTarget.realPath)
+      ? worktrees.find((wt) => wt.realPath === normTarget.realPath || wt.path === normTarget.realPath
+        || (wt.realPath && comparablePath(wt.realPath) === targetRealCmp)
+        || comparablePath(wt.path) === targetRealCmp)
       : undefined) ||
     null
   )
@@ -783,7 +793,7 @@ export function createWorktreeManageService({
       const before = await listNormalizedWorktrees(probe.toplevel, { runGitFn: runGitImpl, realpathFn: realpathImpl, signal })
       const prunableEntries = before
         .filter((w) => w.prunable)
-        .map((w) => ({ path: w.path, branch: w.branch, reason: w.prunableReason }))
+        .map((w) => ({ path: w.realPath || resolve(w.path), branch: w.branch, reason: w.prunableReason }))
       const args = dryRun ? ['worktree', 'prune', '--dry-run', '--verbose'] : ['worktree', 'prune', '--verbose']
       const output = await runGitImpl(args, { cwd: probe.toplevel, signal, includeStderr: true })
       return {
