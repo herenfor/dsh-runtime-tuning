@@ -11,7 +11,7 @@
 import { chmodSync, mkdirSync, realpathSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-secret-files'

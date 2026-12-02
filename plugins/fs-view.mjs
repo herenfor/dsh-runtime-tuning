@@ -10,7 +10,7 @@ import { copyFileSync, mkdirSync, openSync, readSync, closeSync, rmSync } from '
 import { tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { recordParameterRewrite } from './approval-contract.mjs'
-import { optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 import { replaceInStrings } from './session-tmp.mjs'
 

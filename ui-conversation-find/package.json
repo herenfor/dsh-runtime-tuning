@@ -1,6 +1,6 @@
 {
   "name": "@herenfor/dsh-tune-conversation-find",
-  "version": "0.2.27",
+  "version": "0.2.28",
   "private": true,
   "type": "module",
   "description": "In-conversation full-history find bar (Ctrl+F / Cmd+F) for DSH Desktop and Web.",

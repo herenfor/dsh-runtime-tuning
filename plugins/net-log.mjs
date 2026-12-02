@@ -4,7 +4,7 @@
 // Node 的 undici 把每个请求的阶段和错误发布在 diagnostics_channel 上（全进程共享，DSH 自带的 undici 也发布到同名频道）。
 // 这里只订阅、不改请求；只记目标主机、路径（不含查询串）、走到哪一步、耗时和错误码/错误信息，不记请求头和内容。
 import dc from 'node:diagnostics_channel'
-import { optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-net-log'

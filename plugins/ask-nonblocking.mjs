@@ -6,7 +6,7 @@
 import { readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { hostAnchors, hostImport, optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { hostAnchors, hostImport, optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-ask-nonblocking'

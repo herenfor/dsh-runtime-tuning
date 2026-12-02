@@ -88,14 +88,14 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 本次更新
 
-**`0.2.27` · 补齐全量可视化配置、宿主故障隔离与兼容性探针**
+**`0.2.28` · 全量可视化配置、宿主故障隔离探针与 Windows Worktree 路径修复**
 
 - **全量模块可视化配置**：为剩余全部 13 个子插件补齐带中英说明的 `schemastery` `Config`，可在 DSH 设置页直接开关与调参；同时在无宿主或 `schemastery` 变化时安全回退。
 - **面向 DSH `0.2.3` 的故障隔离与只读探针**：消除全部 UI 入口的致命顶层宿主导入崩溃，补齐 `ui-chat` 只读目录/降级保护、`ui-worktree-manage` 同名工具避让与 `ui-sidebar-pinned` 动态视图键发现；新增 `npm run check:compat` 一键检查 33 项宿主契约。
-- **日志轮转、测试隔离与一键发版**：运行日志增加 2 MiB `.1` 轮转，测试默认隔离临时 `DSH_HOME` 不污染本机日志，CI 新增 `windows-latest` 矩阵；新增 `npm run bump` 一键同步根包、子包与全部 `?v=` 热更新后缀。
+- **Windows 路径边界修复与全平台 CI**：修复 Windows 下 Worktree 创建 `.git` 目录防护漏检以及已删除 worktree 的 `remove` / `prune` 路径匹配问题；运行日志增加 2 MiB `.1` 轮转、测试自动隔离临时 `DSH_HOME`、GitHub Actions 跑通 `ubuntu-latest` + `windows-latest`（Node 22/24）4/4 矩阵，并新增 `npm run bump` 一键同步版本号与 `?v=` 热更新后缀。
 - **沿用近版本能力（`0.2.22`–`0.2.26`）**：左侧栏项目/会话混合置顶区与 Windows / WSL 工作区拖拽修复、右侧栏按 session 记忆页签、在线热更新缓存隔离及外部启动器兼容。
 
-[完整更新记录（含 0.2.26 及更早版本） →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/CHANGELOG.md) · [Worktree 设计说明 →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/worktree-design.md)
+[完整更新记录（含 0.2.27 及更早版本） →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/CHANGELOG.md) · [Worktree 设计说明 →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/worktree-design.md)
 
 ## 可选：开启调优预设
 
@@ -110,11 +110,11 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 已测版本
 
-**当前版本：`@herenfor/dsh-tune@0.2.27`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
+**当前版本：`@herenfor/dsh-tune@0.2.28`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
 
 | 验证项目 | DSH 版本 | 环境与已验证范围 |
 | --- | --- | --- |
-| 配置 Schema、故障隔离与兼容性探针（`0.2.27`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；全量 17 模块真实宿主 `Config` Schema 校验、`tryHostImport` / `optionalSchema` / `ui-chat` 只读回退与 `sidebar-pinned` 前后端一致性单测、日志 2 MiB 轮转与 `DSH_HOME` 隔离验证、33 项 `check:compat` 全通及离线打包安装校验 |
+| 配置 Schema、故障隔离、兼容性探针与 Windows 路径修复（`0.2.27` – `0.2.28`） | **0.2.2-rc.5** | Linux / WSL（Node.js **22.23.4**）+ GitHub Actions `ubuntu-latest` / `windows-latest`（Node **22** / **24**）；全量 17 模块真实宿主 `Config` Schema、故障降级、`sidebar-pinned` 一致性、Windows Worktree `.git` 防护与 prunable 路径匹配、日志轮转与隔离、`33/33` `check:compat` 及离线打包校验 |
 | 侧边栏置顶与工作区拖拽修复（`0.2.26`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；纯状态/路径命名空间/拖拽锚点、`HoverCard` 包装穿透、`MutationObserver` 静默与零帧 CSS 隐藏单测、离线打包宿主加载校验，以及本机 `desktop-wsl` 实机交互验证 |
 | 在线热更新 / 默认配置 / 启动器兼容（`0.2.22` – `0.2.25`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；`0.2.21` 缓存模拟同目录带参热更新回归、`compaction-effort` 默认不开启与按需开启切换、外部启动器 `profileContext.installAnchor` / `dir` / wrapper hop / 无 `./package.json` 导出单测、`approval-info.apply` 回归及离线打包安装校验 |
 | Worktree 可视化与管理 / 流式恢复（`0.2.21`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；真实 Git Worktree L1 + 真实 DSH Host / Cordis / `dsh-tools` / `dsh-session` / WebServer HTTP L2、离线打包安装校验与本机 `desktop-wsl` 实测 |

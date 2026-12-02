@@ -1,4 +1,4 @@
-import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.27'
+import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.28'
 
 export const name = 'dsh-runtime-tuning-sidebar-pinned'
 export const Config = await optionalSchema((z) => z.object({

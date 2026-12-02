@@ -6,7 +6,7 @@
 // 心跳（注释行、ping 事件）和 message_start 不算进展。开始出内容后连续 stallSeconds 秒没有进展，就中止这次请求，
 // DSH 按传输失败处理并自动重试。只看两次进展之间的间隔，不限制思考多久、输出多长。
 // 第一个内容出来之前可能是在排队，默认不管（firstContentSeconds: 0），仍按官方的空闲超时。
-import { optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-stream-stall'

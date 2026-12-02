@@ -1,4 +1,4 @@
-import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.27'
+import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.28'
 import { createRecorder } from '../plugins/log.mjs'
 import {
   DEFAULT_COMMIT_LIMIT,

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { optionalSchema, tryHostImport } from '../plugins/host-modules.mjs?v=0.2.27'
+import { optionalSchema, tryHostImport } from '../plugins/host-modules.mjs?v=0.2.28'
 import { createRecorder } from '../plugins/log.mjs'
 import { createWorktreeHttpHandler } from '../plugins/worktree-core.mjs'
 import {

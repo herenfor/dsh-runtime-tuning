@@ -6,7 +6,7 @@
 // 提醒里说明"不带工具调用的回复会结束这一轮"，避免模型停下来汇报；每次提醒后的第一条回复记进日志，看模型怎么回应。
 // 只读会话事件、只用 tools/execute 的 deferContext，不改官方工具和提示词，不限制思考。
 import { randomUUID } from 'node:crypto'
-import { optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-progress-note'

@@ -5,7 +5,7 @@
 // - 拒绝参数里带完整令牌的工具调用，以及 `gh auth token`：GitHub 操作直接用已经登录好的 gh；
 // - 工具结果交给模型之前，把其中的令牌打码。
 // 日志只记录规则、工具和打码次数，从不记录令牌本身。
-import { optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 
 export const name = 'dsh-runtime-tuning-secret-guard'

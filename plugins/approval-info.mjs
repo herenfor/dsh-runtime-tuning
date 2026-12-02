@@ -5,8 +5,8 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.27'
-import { hostAnchors, hostImport, optionalSchema } from './host-modules.mjs?v=0.2.27'
+import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.28'
+import { hostAnchors, hostImport, optionalSchema } from './host-modules.mjs?v=0.2.28'
 import { createRecorder } from './log.mjs'
 import {
   APPROVAL_POST_REWRITE_MISMATCH_CODE,

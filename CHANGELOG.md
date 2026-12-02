@@ -1,5 +1,14 @@
 # 更新记录
 
+## 0.2.28 · 2026-12-02
+
+- **修复 Windows 下 Worktree 管理路径边界与剪枝匹配问题**（由新增 `windows-latest` CI 矩阵捕获）：
+  - [plugins/worktree-manage-core.mjs](plugins/worktree-manage-core.mjs) 修复 `resolveWorktreeTargetPath` 检查目标路径是否落入 `.git` 目录时硬编码 `/` 导致 Windows `\` 路径漏检的问题，改为跨平台 `path.relative` + Windows 大小写无关比较；
+  - 修复 `resolveTargetWorktree` 与 `prune` 在 Windows 下面对 `git worktree list --porcelain` 正斜杠路径时无法匹配已删除（prunable）worktree 而误报 `worktree/not-found` 的问题，并规范化 `prune` 返回路径。
+- **跨平台测试与打包校验修复**：修复 [scripts/check-package.mjs](scripts/check-package.mjs) 在 Windows ESM 下动态 `import()` 需传 `file://` URL 的问题，以及测试里的 Windows 路径分隔符、CRLF 换行与 8.3 短路径断言。
+- 统一内部 ESM 热更新缓存后缀与子包版本至 `0.2.28`。
+- 验证：本机 DSH `0.2.2-rc.5`（Node.js `v22.23.4`）`244` 项测试全通（`237` 通过、`7` 跳过、`0` 失败）、`33/33` `check:compat` 全通、离线打包 `66` 文件通过，且 GitHub Actions `ubuntu-latest` + `windows-latest`（Node `22` / `24`）4/4 全绿。
+
 ## 0.2.27 · 2026-12-02
 
 - **全量模块可视化 `Config` Schema**：通过安全加载器 `optionalSchema()` 为剩余 13 个子插件（`wait-guard`、`ask-nonblocking`、`secret-guard`、`secret-files`、`session-tmp`、`fs-view`、`net-log`、`stream-stall`、`responses-text-recovery`、`todo-reminder`、`progress-note`、`approval-info`、`ui-sidebar-open`）补齐带中英说明的 `schemastery` 配置项，并补全 `ui-chat` 扩展开关与 `ui-sidebar-pinned` 描述；用户可在 DSH 设置面板直接开关或调参，无宿主或未来 `schemastery` 变更时自动静默回退。
