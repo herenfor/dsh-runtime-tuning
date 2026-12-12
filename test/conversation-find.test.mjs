@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
+import { findHostPackage } from '../plugins/chat-answer-fix.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CLIENT_SRC = readFileSync(join(ROOT, 'ui-conversation-find/client.js'), 'utf8')
@@ -538,8 +539,11 @@ test('T5: registers cleanly in real @deepseek-ai/dsh-client-shortcuts across all
   assert.deepEqual({ ...resolveSessionAddress(null, binding, 'wsl:c1') }, expected)
   assert.deepEqual({ ...resolveSessionAddress({ subagentAddress: () => sub }, null, 'wsl:c1') }, expected)
 
-  const shortcutsSrcPath = join(homedir(), '.local/share/dsh-cli/node_modules/.pnpm/node_modules/@deepseek-ai/dsh-client-shortcuts/lib/client.js')
-  if (!existsSync(shortcutsSrcPath)) return t.skip('dsh-client-shortcuts bundle not installed')
+  let shortcutsSrcPath
+  if (DSH_BIN) {
+    try { shortcutsSrcPath = join(findHostPackage(DSH_BIN, 'dsh-client-shortcuts'), 'lib/client.js') } catch {}
+  }
+  if (!shortcutsSrcPath || !existsSync(shortcutsSrcPath)) return t.skip('dsh-client-shortcuts bundle not installed')
   const scSrc = readFileSync(shortcutsSrcPath, 'utf8')
   const clone = (v) => JSON.parse(JSON.stringify(v))
   assert.equal(SHORTCUT_DEFAULTS['web:linux'], undefined)
@@ -553,7 +557,6 @@ test('T5: registers cleanly in real @deepseek-ai/dsh-client-shortcuts across all
   assert.ok(mod.apply)
 
   // Instantiate REAL @deepseek-ai/dsh-client-shortcuts service for all 6 (runtime, platform) pairs & validate register()
-  const modDir = join(homedir(), '.local/share/dsh-cli/node_modules/.pnpm/node_modules')
   for (const [pfAttr, navPf, wantRuntime] of [
     ['darwin', 'MacIntel', 'desktop'],
     ['win32', 'Win32', 'desktop'],
@@ -579,7 +582,8 @@ test('T5: registers cleanly in real @deepseek-ai/dsh-client-shortcuts across all
     }
     vm.runInNewContext(scSrc, { window: win, document: win.document, navigator: win.navigator, localStorage: win.localStorage, crypto: globalThis.crypto, setTimeout, clearTimeout, console })
     const fakeCtx = { effect() {}, locale: { subscribe: () => () => {} } }
-    const svc = new ShortcutsSvc(fakeCtx)
+    const fakeConfig = { stopSequenceMs: { get: () => 2000, subscribe: () => () => {} } }
+    const svc = new ShortcutsSvc(fakeCtx, fakeConfig)
     const unreg = svc.register({
       id: COMMAND_ID,
       label: () => 'Find',
