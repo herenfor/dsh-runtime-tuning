@@ -10,6 +10,7 @@ import {
   mountApprovalHooks,
   parseApprovalReadRequest,
   supportsApproval,
+  verifyOfficialToolContract,
 } from '../plugins/approval-info.mjs'
 import {
   APPROVAL_POST_REWRITE_MISMATCH_CODE,
@@ -131,6 +132,11 @@ test('parseApprovalReadRequest validates tool and CUA read queries strictly', ()
 test('supportsApproval checks required escalation parameters and survives missing/broken tools', () => {
   const valid = { parameters: { properties: { justification: { type: 'string' }, sandbox_permissions: { enum: ['workspace-write', 'danger-full-access'] } } } }
   assert.equal(supportsApproval({ tools: { get: () => valid } }, { name: 'apply_patch' }), true)
+  assert.equal(supportsApproval({}, { name: 'bash', definition: valid }), true)
+  assert.equal(supportsApproval({ tools: { get: () => valid } }, { name: 'bash', definition: {} }), false)
+  for (const name of ['document_render', 'document_convert', 'document_recalculate', 'enter_worktree', 'exit_worktree']) {
+    assert.equal(verifyOfficialToolContract({}, { name, definition: { parameters: { properties: {} } } }, 'prepared'), true)
+  }
   assert.equal(supportsApproval({ tools: { get: () => valid } }, { name: 'custom_tool' }), false)
   assert.equal(supportsApproval({ tools: { get: () => ({ parameters: { properties: { sandbox_permissions: { enum: ['danger-full-access'] } } } }) } }, { name: 'bash' }), false)
   assert.equal(supportsApproval({ tools: { get() { throw new Error('boom') } } }, { name: 'bash' }), false)

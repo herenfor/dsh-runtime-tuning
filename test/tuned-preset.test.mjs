@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { createRequire } from 'node:module'
+import { hostImport, parseEntries } from '../plugins/host-modules.mjs'
 import { join } from 'node:path'
 
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'tuned-'))
@@ -60,15 +60,38 @@ test('compaction-basic row normalization swaps only the compaction-basic plugin 
   assert.equal(normalizeCompactionRow('compaction', unrelatedRow), unrelatedRow)
 })
 
-test('L2：预设引用的官方包在本机 DSH 里都存在（含子路径导出）', (t) => {
+async function hostPresets(dsh) {
+  const include = await hostImport('cordis-plugin-include', dsh)
+  const registry = findHostPackage(dsh, 'dsh-agent-preset-registry')
+  const presetOf = (text, id) => parseEntries(text, include, registry)
+    .flatMap(row => row.insert ?? [row]).find(row => row.config?.id === id).config.plugins
+  const legacy = Boolean((await hostImport('dsh-session', dsh)).SessionStore)
+  const previous = process.env.DSH_INSTALL_ANCHOR
+  process.env.DSH_INSTALL_ANCHOR = dsh
+  try {
+    const { hostPlugins } = await import('../plugins/tuned-preset.mjs')
+    return {
+      tuned: hostPlugins(presetOf(patch, 'tuned'), legacy),
+      standard: presetOf(readFileSync(join(findHostPackage(dsh, 'dsh-web-app'), 'presets/standard.patch.yml'), 'utf8'), 'standard'),
+    }
+  } finally {
+    if (previous === undefined) delete process.env.DSH_INSTALL_ANCHOR
+    else process.env.DSH_INSTALL_ANCHOR = previous
+  }
+}
+
+test('L2：预设引用的官方包在本机 DSH 里都存在（含子路径导出）', async (t) => {
   const dsh = findHostDshBin()
   if (!dsh) return t.skip('host dsh install absent')
-  const names = [...tuned.matchAll(/name: '@deepseek-ai\/([a-z0-9-]+)(\/[a-z0-9-]+)?'/g)]
+  const { tuned } = await hostPresets(dsh)
+  const collect = rows => rows.flatMap(row => row.group ? collect(row.config) : [row.name])
+  const names = collect(tuned).filter(name => name?.startsWith('@deepseek-ai/'))
   assert.ok(names.length >= 18)
-  for (const [, pkg, sub] of names) {
+  for (const name of names) {
+    const [, pkg, ...sub] = name.split('/')
     const dir = findHostPackage(dsh, pkg)
     const exports = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).exports ?? {}
-    if (sub !== undefined) assert.ok(exports[`.${sub}`] !== undefined, `${pkg}${sub}`)
+    if (sub.length) assert.ok(exports[`./${sub.join('/')}`] !== undefined, name)
   }
 })
 
@@ -78,12 +101,10 @@ test('调优预设默认关闭（会话绑定预设，用的人自己打开）�
 })
 
 // 手写的预设不会跟着官方变：本机 DSH 的 standard 一改，这里就报出来，按报出的差异手动更新 cordis.patch.yml。
-test('L2：调优预设与本机 DSH 的 standard 只差有意去掉和加上的几项', (t) => {
+test('L2：调优预设与本机 DSH 的 standard 只差有意去掉和加上的几项', async (t) => {
   const dsh = findHostDshBin()
   if (!dsh) return t.skip('host dsh install absent')
-  const { parse } = createRequire(join(findHostPackage(dsh, 'dsh-config-editor'), 'package.json'))('yaml')
-  const load = (text) => parse(text, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (v) => `!!js ${v}` }] })
-  const presetOf = (layer, id) => layer.flatMap((row) => row.insert ?? [row]).find((row) => row.config?.id === id).config.plugins
+  const presets = await hostPresets(dsh)
   const flat = (rows, out = new Map()) => {
     for (const { config, ...row } of rows ?? []) {
       if (row.group) flat(config, out)
@@ -91,8 +112,8 @@ test('L2：调优预设与本机 DSH 的 standard 只差有意去掉和加上的
     }
     return out
   }
-  const standard = flat(presetOf(load(readFileSync(join(findHostPackage(dsh, 'dsh-web-app'), 'presets/standard.patch.yml'), 'utf8')), 'standard'))
-  const ours = flat(presetOf(load(patch), 'tuned'))
+  const standard = flat(presets.standard)
+  const ours = flat(presets.tuned)
   const removed = ['tool-schedule', 'command-goal', 'tool-goal', 'planning', 'plan-mode', 'tool-subagent-fork', 'workflow-ptc', 'tool-workflow']
   // standard 的 skill-filesystem.customSkillDirs 用声明文件里的 baseUrl 解析 @deepseek-ai/dsh-agent-preset/skills；
   // 调优预设声明在插件包里，照抄会在挂载时解析失败。调优模式因此没有 dsh-doc 技能，其余配置必须一致。

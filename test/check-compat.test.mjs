@@ -28,4 +28,10 @@ test('probeHostCompatibility passes against locally installed DSH host when avai
   assert.notEqual(report.dshVersion, 'unknown')
   assert.equal(report.summary.fail, 0, `unexpected FAIL checks: ${JSON.stringify(report.checks.filter((c) => c.status === 'FAIL'))}`)
   assert.ok(report.summary.pass >= 20)
+  if (report.dshVersion === '0.3.0-rc.1') {
+    assert.equal(report.summary.degraded, 0)
+    for (const id of ['dsh-tool-registry-native', 'dsh-session-store', 'dsh-client-ui-session-status']) {
+      assert.equal(report.checks.find(check => check.id === id)?.status, 'PASS')
+    }
+  }
 })

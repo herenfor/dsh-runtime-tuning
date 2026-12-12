@@ -919,11 +919,11 @@ export function createWorktreeToolDefinition({ defineTool = (def) => def, ToolAr
       if (mode !== 'none' && mode !== 'blank' && mode !== 'fork') {
         throw argsErr('sessionMode must be "none", "blank", or "fork"')
       }
-      const cwd = exec?.agent !== undefined && workingDirectory
+      const cwd = exec?.agent && typeof workingDirectory?.ensure === 'function'
         ? await workingDirectory.ensure(exec.agent, exec.signal)
         : exec?.agent?.session?.header?.cwd
       if (!cwd) throw argsErr('No working directory is bound to the current session')
-      const sourceSessionId = exec?.agent?.session?.header?.id
+      const sourceSessionId = exec?.agent?.session?.header?.id ?? exec?.agent?.session?.id
       try {
         const raw = await service.create(
           {

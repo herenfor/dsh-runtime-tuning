@@ -38,6 +38,7 @@ test('presentation patches are independent and each needs one exact anchor', () 
 for (const [label, bin] of [
   ['rc.2', '/home/s/.local/bin/dsh'],
   ['rc.3', '/home/s/dshwsl-desk/dsh-rc3/node_modules/@deepseek-ai/dsh/lib/bin.js'],
+  ...(process.env.DSH_BIN ? [['DSH_BIN', process.env.DSH_BIN]] : []),
 ]) {
   test(`installed ${label} bundle mounts unified composer, preserves detail fallback, and passes JS parsing`, (t) => {
     if (!existsSync(bin)) return t.skip(`${label} host absent`)

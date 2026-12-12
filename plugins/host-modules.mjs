@@ -5,6 +5,13 @@ import { findHostPackage } from './chat-answer-fix.mjs?v=0.2.28'
 
 const SELF_ANCHOR = fileURLToPath(new URL('./host-modules.mjs', import.meta.url))
 
+export function parseEntries(text, include, registryDir) {
+  if (typeof include.parseEntryYaml === 'function') return include.parseEntryYaml(text)
+  if (!include.entryListSchema) throw new Error('Missing Cordis entry YAML parser')
+  const yaml = createRequire(join(registryDir, 'package.json'))('js-yaml')
+  return yaml.load(text, { schema: include.entryListSchema })
+}
+
 /** Read optional Cordis `profileContext` service without adding a hard inject requirement. */
 export function readProfileContext(ctx) {
   if (!ctx || typeof ctx !== 'object') return undefined

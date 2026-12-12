@@ -15,6 +15,7 @@ import {
   createScopedSummarizeReceiver,
 } from '../plugins/compaction-effort.mjs'
 import { resolvePresetConfig } from '../plugins/tool-use-prompt.mjs'
+import { parseEntries } from '../plugins/host-modules.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -54,15 +55,16 @@ async function loadHostModules(entryScript) {
   const includeDot = includePkg.exports?.['.']
   const includeRel = typeof includeDot === 'string' ? includeDot : includeDot?.default ?? includeDot?.import ?? './lib/index.js'
   const cordisInclude = await import(pathToFileURL(join(dirname(includePkgJson), includeRel)).href)
+  const session = await importPkg('dsh-session')
 
   return {
     compactionLocation,
-    yaml: requireFromHost('js-yaml'),
-    entryListSchema: cordisInclude.entryListSchema,
+    parseYaml: text => parseEntries(text, cordisInclude, dirname(compactionLocation.entryFile)),
     cordis,
     compaction: await importPkg('dsh-compaction'),
     compactionBasic: await import(pathToFileURL(compactionLocation.entryFile).href),
-    session: await importPkg('dsh-session'),
+    session: session.SessionStore ? session : await importPkg('dsh-session-store'),
+    sessionData: session.SessionStore ? undefined : (await importPkg('dsh-session-data-persisted')).default,
     tokenMeter: await importPkg('dsh-token-meter'),
     llm: await importPkg('dsh-llm'),
     llmDeepSeek: await importPkg('dsh-llm-deepseek'),
@@ -477,6 +479,20 @@ test('resolvePresetConfig maps nested compaction-basic in tuned preset while pre
 
 // ── Host L2 integration tests against real DSH packages ──────────────────────
 
+async function installSessions(ctx, host) {
+  if (host.sessionData) await ctx.plugin(host.sessionData)
+  await ctx.plugin(host.session.SessionStore)
+}
+
+async function createSession(ctx, id) {
+  if (!ctx.get('sessionData')) return ctx.sessions.create(id)
+  const data = await ctx.sessionData.create(id)
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.sessions.enter(session)
+  ctx.sessions.announce(session)
+  return session
+}
+
 function seedConversationTurn(session, llm, {
   provider = 'deepseek-official',
   model = 'deepseek-flash',
@@ -538,7 +554,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
     const createHarness = async (compactionConfig = {}, { defaultReasoningEffort, independentDefaultEffort = 'low' } = {}) => {
       const ctx = new host.cordis.Context()
       await ctx.plugin(host.llm.LlmRuntime)
-      await ctx.plugin(host.session.SessionStore)
+      await installSessions(ctx, host)
       await ctx.plugin(host.sessionProjection.SessionProjectionRegistry)
       await ctx.plugin(host.tokenMeter.TokenMeter)
 
@@ -578,7 +594,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
     {
       requests.length = 0
       const { ctx, capturedOptions } = await createHarness({ auto: false })
-      const session = ctx.sessions.create('l2-max')
+      const session = await createSession(ctx, 'l2-max')
       seedConversationTurn(session, host.llm, { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'max' })
       const agent = makeFakeAgent(session, { provider: 'deepseek-account', model: 'deepseek-flash' })
       const result = await ctx.compaction.compactNow(agent, new AbortController().signal)
@@ -604,7 +620,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
     {
       requests.length = 0
       const { ctx, capturedOptions } = await createHarness({ auto: false })
-      const session = ctx.sessions.create('l2-high')
+      const session = await createSession(ctx, 'l2-high')
       seedConversationTurn(session, host.llm, { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' })
       const agent = makeFakeAgent(session, { provider: 'deepseek-account', model: 'deepseek-flash' })
       await ctx.compaction.compactNow(agent, new AbortController().signal)
@@ -620,7 +636,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
       const prep = await ctx.llm.prepareCall({ provider: 'deepseek-account', model: 'deepseek-flash' })
       assert.equal(prep.config.reasoningEffort, 'max')
       assert.equal(prep.adapterDefaults.reasoningEffort, true)
-      const session = ctx.sessions.create('l2-adapter-default')
+      const session = await createSession(ctx, 'l2-adapter-default')
       seedConversationTurn(session, host.llm, {
         provider: prep.config.provider,
         model: prep.config.model,
@@ -638,7 +654,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
     {
       requests.length = 0
       const { ctx, capturedOptions } = await createHarness({ auto: false })
-      const session = ctx.sessions.create('l2-no-header-effort')
+      const session = await createSession(ctx, 'l2-no-header-effort')
       seedConversationTurn(session, host.llm, { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: undefined })
       const agent = makeFakeAgent(session, { provider: 'deepseek-account', model: 'deepseek-flash' })
       await ctx.compaction.compactNow(agent, new AbortController().signal)
@@ -656,7 +672,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
         summarizationProvider: 'alt-provider',
         summarizationModel: 'deepseek-chat',
       }, { defaultReasoningEffort: 'max', independentDefaultEffort: 'low' })
-      const session = ctx.sessions.create('l2-independent')
+      const session = await createSession(ctx, 'l2-independent')
       seedConversationTurn(session, host.llm, { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'max' })
       const agent = makeFakeAgent(session, { provider: 'deepseek-account', model: 'deepseek-flash' })
       await ctx.compaction.compactNow(agent, new AbortController().signal)
@@ -674,7 +690,7 @@ test('L2 host: DeepSeekAdapter wire effort parity across max, high, adapter defa
         auto: false,
         summarizationReasoningEffort: 'low',
       })
-      const session = ctx.sessions.create('l2-explicit-override')
+      const session = await createSession(ctx, 'l2-explicit-override')
       seedConversationTurn(session, host.llm, { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'max' })
       const agent = makeFakeAgent(session, { provider: 'deepseek-account', model: 'deepseek-flash' })
       await ctx.compaction.compactNow(agent, new AbortController().signal)
@@ -692,7 +708,7 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
   const setupCtx = async (streamImpl, compactionConfig = {}) => {
     const ctx = new host.cordis.Context()
     await ctx.plugin(host.llm.LlmRuntime)
-    await ctx.plugin(host.session.SessionStore)
+    await installSessions(ctx, host)
     await ctx.plugin(host.sessionProjection.SessionProjectionRegistry)
     await ctx.plugin(host.tokenMeter.TokenMeter)
 
@@ -762,18 +778,18 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
 
     // Auto pressure (`agent/pre-step`)
     {
-      const s = ctx.sessions.create('trigger-pressure')
+      const s = await createSession(ctx, 'trigger-pressure')
       seedConversationTurn(s, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max', userText: longText, assistantText: longText })
       s.append('turn/start', { turn: 3 })
       const agent = makeFakeAgent(s, { provider: 'mock-ds', model: 'main-model' })
-      await ctx.waterfall('agent/pre-step', { agent, signal: new AbortController().signal }, async () => {})
+      await ctx.waterfall('agent/pre-step', { agent, modelSelection: agent.options, signal: new AbortController().signal }, async () => {})
       assert.equal(seen.at(-1)?.sessionId, 'trigger-pressure')
       assert.equal(seen.at(-1)?.reasoningEffort, 'max')
     }
 
     // Context-overflow (`agent/request-error`)
     {
-      const s = ctx.sessions.create('trigger-overflow')
+      const s = await createSession(ctx, 'trigger-overflow')
       seedConversationTurn(s, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'high', userText: longText, assistantText: longText })
       s.append('turn/start', { turn: 3 })
       const agent = makeFakeAgent(s, { provider: 'mock-ds', model: 'main-model' })
@@ -787,13 +803,15 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
       assert.equal(seen.at(-1)?.reasoningEffort, 'high')
     }
 
-    // Model-switch (`agent/request` before updating header -> uses cached pre-switch model & effort)
+    // Model-switch pressure must use the previous request's model and effort.
     {
-      const s = ctx.sessions.create('trigger-switch')
+      const s = await createSession(ctx, 'trigger-switch')
       seedConversationTurn(s, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max', userText: 'A '.repeat(300), assistantText: 'B '.repeat(300) })
       s.append('turn/start', { turn: 3 })
       const agent = makeFakeAgent(s, { provider: 'mock-ds', model: 'tiny-switch-model' })
-      await ctx.waterfall('agent/request', { agent, signal: new AbortController().signal }, async () => ({ provider: 'mock-ds', model: 'tiny-switch-model', reasoningEffort: 'low' }))
+      const modelSelection = { ...agent.options, reasoningEffort: 'low' }
+      const step = { agent, modelSelection, signal: new AbortController().signal }
+      await ctx.waterfall(host.sessionData ? 'agent/pre-step' : 'agent/request', step, async () => modelSelection)
       assert.equal(seen.at(-1)?.sessionId, 'trigger-switch')
       assert.equal(seen.at(-1)?.model, 'main-model')
       assert.equal(seen.at(-1)?.reasoningEffort, 'max')
@@ -822,9 +840,9 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
       .find((entry) => entry?.name === 'llm')?.value
     const originalStreamFn = rawLlm.stream
     const originalProtoStreamFn = host.llm.LlmRuntime.prototype.stream
-    const sMax = ctx.sessions.create('conc-max')
+    const sMax = await createSession(ctx, 'conc-max')
     seedConversationTurn(sMax, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max' })
-    const sLow = ctx.sessions.create('conc-low')
+    const sLow = await createSession(ctx, 'conc-low')
     seedConversationTurn(sLow, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'low' })
 
     const pMax = ctx.compaction.compactNow(makeFakeAgent(sMax), new AbortController().signal)
@@ -864,7 +882,7 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
     // empty summary
     {
       mode = 'empty'
-      const s = ctx.sessions.create('fail-empty')
+      const s = await createSession(ctx, 'fail-empty')
       seedConversationTurn(s, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max' })
       const beforeSeqs = [...s.surface.nodes]
       await assert.rejects(ctx.compaction.compactNow(makeFakeAgent(s), new AbortController().signal), (err) => err.code === 'summary')
@@ -875,7 +893,7 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
     // max-tokens fail-closed
     {
       mode = 'max-tokens'
-      const s = ctx.sessions.create('fail-max-tokens')
+      const s = await createSession(ctx, 'fail-max-tokens')
       seedConversationTurn(s, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max' })
       const beforeSeqs = [...s.surface.nodes]
       await assert.rejects(ctx.compaction.compactNow(makeFakeAgent(s), new AbortController().signal), (err) => err.cause?.code === 'MAX_TOKENS')
@@ -885,7 +903,7 @@ test('L2 host: auto pressure, context-overflow, model-switch, concurrency, and f
     // abort mid-stream
     {
       mode = 'abort'
-      const s = ctx.sessions.create('fail-abort')
+      const s = await createSession(ctx, 'fail-abort')
       seedConversationTurn(s, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max' })
       const ac = new AbortController()
       const p = ctx.compaction.compactNow(makeFakeAgent(s), ac.signal)
@@ -902,7 +920,7 @@ test('L2 host: tuned preset mounts compaction-effort cleanly and preserves exist
   const host = await loadHostModules(HOST_DSH_BIN)
   const tempRoot = mkdtempSync(join(tmpdir(), 'dsh-compaction-preset-'))
   try {
-    const patchRows = host.yaml.load(readFileSync(join(REPO_ROOT, 'cordis.patch.yml'), 'utf8'), { schema: host.entryListSchema })
+    const patchRows = host.parseYaml(readFileSync(join(REPO_ROOT, 'cordis.patch.yml'), 'utf8'))
     const insertRow = patchRows.find((r) => Array.isArray(r.insert))
     const tunedRow = insertRow.insert.find((r) => r.id === 'runtime-tuning-preset-tuned')
     assert.ok(tunedRow, 'cordis.patch.yml contains runtime-tuning-preset-tuned')
@@ -912,14 +930,17 @@ test('L2 host: tuned preset mounts compaction-effort cleanly and preserves exist
     const sessionId = 'persisted-tuned-max'
     {
       const ctx1 = new host.cordis.Context()
-      await ctx1.plugin(host.session.SessionStore)
+      await installSessions(ctx1, host)
       await ctx1.plugin(host.jsonl, { root: sessionDir })
-      const s1 = ctx1.sessions.create(sessionId)
+      const s1 = await createSession(ctx1, sessionId)
       s1.append('agent-preset/selected', { agentPreset: 'tuned' })
       seedConversationTurn(s1, host.llm, { provider: 'mock-ds', model: 'main-model', reasoningEffort: 'max' })
-      const handle1 = await ctx1.sessionPersistence.create(s1.header, { inheritedEventCount: s1.inheritedEventCount })
-      await handle1.append(s1.snapshotEvents())
-      await handle1.flush()
+      const handle1 = s1.data ?? await ctx1.sessionPersistence.create(s1.header, { inheritedEventCount: s1.inheritedEventCount })
+      // After enter(), JSONL already writes each live session/event.
+      if (!s1.data) {
+        await handle1.append(s1.snapshotEvents())
+        await handle1.flush()
+      }
       await handle1.close()
       await ctx1.fiber.dispose()
     }
@@ -931,7 +952,7 @@ test('L2 host: tuned preset mounts compaction-effort cleanly and preserves exist
     await ctx2.plugin(host.cordisLoader.Loader)
     ctx2.loader.builtins.group = host.cordisLoader.Group
     await ctx2.plugin(host.llm.LlmRuntime)
-    await ctx2.plugin(host.session.SessionStore)
+    await installSessions(ctx2, host)
     await ctx2.plugin(host.jsonl, { root: sessionDir })
     await ctx2.plugin(host.sessionProjection.SessionProjectionRegistry)
     await ctx2.plugin(host.tokenMeter.TokenMeter)
@@ -1021,16 +1042,23 @@ test('L2 host: tuned preset mounts compaction-effort cleanly and preserves exist
     assert.ok(tunedEntry, 'tuned preset registered')
     assert.equal(tunedEntry.broken, undefined, tunedEntry.broken)
 
-    const handle2 = await ctx2.sessionPersistence.open(sessionId, 'write')
-    const coldRead = await handle2.read(0)
-    const loadedSession = ctx2.sessions.prepare(sessionId, {
-      seed: coldRead.events,
-      meta: structuredClone(handle2.header),
-      inheritedEventCount: handle2.inheritedEventCount,
-      eventState: coldRead.eventState,
-    })
-    const unstoredSuffix = loadedSession.snapshotEvents().slice(coldRead.events.length)
-    if (unstoredSuffix.length > 0) await handle2.append(unstoredSuffix)
+    let handle2, loadedSession
+    if (host.sessionData) {
+      handle2 = await ctx2.sessionData.open(sessionId, { mode: 'write' })
+      loadedSession = ctx2.sessions.prepare(handle2, { mode: 'restore' })
+      await handle2.flush() // Persist the resume marker before live event delivery.
+    } else {
+      handle2 = await ctx2.sessionPersistence.open(sessionId, 'write')
+      const coldRead = await handle2.read(0)
+      loadedSession = ctx2.sessions.prepare(sessionId, {
+        seed: coldRead.events,
+        meta: structuredClone(handle2.header),
+        inheritedEventCount: handle2.inheritedEventCount,
+        eventState: coldRead.eventState,
+      })
+      const unstoredSuffix = loadedSession.snapshotEvents().slice(coldRead.events.length)
+      if (unstoredSuffix.length > 0) await handle2.append(unstoredSuffix)
+    }
     ctx2.sessions.enter(loadedSession)
     ctx2.sessions.announce(loadedSession)
     assert.equal(ctx2.agentPresets.presetForSession(loadedSession), 'tuned')
@@ -1072,7 +1100,7 @@ test('L2 host: real LlmRuntime validation drops unsupported implicit & explicit 
     )
     const ctx = new host.cordis.Context()
     await ctx.plugin(host.llm.LlmRuntime)
-    await ctx.plugin(host.session.SessionStore)
+    await installSessions(ctx, host)
     await ctx.plugin(host.sessionProjection.SessionProjectionRegistry)
     await ctx.plugin(host.tokenMeter.TokenMeter)
 
@@ -1103,7 +1131,7 @@ test('L2 host: real LlmRuntime validation drops unsupported implicit & explicit 
     }())
 
     await ctx.plugin(CapturedEngine, { auto: false, ...engineConfig })
-    const session = ctx.sessions.create(`l2-cap-${modelInfo.id}`)
+    const session = await createSession(ctx, `l2-cap-${modelInfo.id}`)
     seedConversationTurn(session, host.llm, {
       provider: 'mock-cap',
       model: modelInfo.id,

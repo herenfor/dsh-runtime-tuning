@@ -106,6 +106,10 @@ export async function forkSessionToWorktree(ctx, { sourceSessionId, workspace })
       sessionId: childId,
       seed,
       inheritedEventCount: SessionLogOffset(boundary + 1),
+      parentSource: {
+        sessionId: observed.header?.id ?? rawSid,
+        endSeq: SessionLogOffset(Math.min(boundary + 1, observed.persistedEventCount ?? boundary + 1)),
+      },
       meta: {
         cwd: workspace.path,
         isSeeded: true,
@@ -162,7 +166,11 @@ export function apply(ctx, config = {}) {
     forkSessionToWorktree: ({ sourceSessionId, workspace }) => forkSessionToWorktree(ctx, { sourceSessionId, workspace }),
   })
 
-  ctx.inject(['connection', 'webServer'], (rpcCtx) => {
+  ctx.inject(['connection', 'webServer'], (owner) => {
+    if (owner.get?.('connection.authentication')) owner.inject(['connection.authentication'], register)
+    else register(owner)
+  })
+  function register(rpcCtx) {
     const rpcHandler = createWorktreeManageRpcHandler(service, { stager })
     const httpHandler = createWorktreeHttpHandler({
       rpcHandler,
@@ -173,6 +181,7 @@ export function apply(ctx, config = {}) {
       const dispose = rpcCtx.webServer.register({
         kind: 'prefix',
         path: WORKTREE_MANAGE_RPC_CHANNEL,
+        auth: 'required',
         handler: httpHandler,
       })
       if (typeof rpcCtx.effect === 'function') {
@@ -183,7 +192,7 @@ export function apply(ctx, config = {}) {
       record({ event: 'register-failed', error: String(error).slice(0, 300) })
       throw error
     }
-  })
+  }
 
   ctx.inject(['agents', 'workingDirectory'], (hookCtx) => {
     if (typeof hookCtx.on !== 'function') return
@@ -298,7 +307,13 @@ export function apply(ctx, config = {}) {
           return
         }
         try {
-          if (typeof toolCtx.tools?.get === 'function' && toolCtx.tools.get(CREATE_WORKTREE_TOOL) !== undefined) {
+          // The global layer can accept registrations before a preset selects its root.
+          let existing
+          try { existing = toolCtx.tools.get?.(CREATE_WORKTREE_TOOL) }
+          catch (error) {
+            if (error.code !== 'TOOL_REGISTRY_UNAVAILABLE') throw error
+          }
+          if (existing !== undefined) {
             record({ event: 'tool-register-skipped', tool: CREATE_WORKTREE_TOOL, reason: 'already registered by host or another plugin' })
             return
           }

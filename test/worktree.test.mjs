@@ -828,7 +828,13 @@ test('L2: real DSH host Config, connection RPC channel registration, and manifes
     rootCtx.plugin({
       name: 'mock-conn',
       apply(c) {
-        new connMod.HostConnectionService(c, [], {
+        if (connMod.ConnectionAuthentication) {
+          const auth = new connMod.ConnectionAuthentication(c)
+          c.inject(['connection.authentication'], owner => {
+            const connection = new connMod.HostConnectionService(owner, [])
+            auth.register({ authenticate: () => connection.browserPeer })
+          })
+        } else new connMod.HostConnectionService(c, [], {
           isAuthenticated: () => true,
           authenticateApi: () => undefined,
           authorizeConnect: () => {},

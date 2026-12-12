@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { findHostPackage, patchClient } from '../plugins/chat-answer-fix.mjs'
 import { patchPresentation } from '../plugins/chat-presentation.mjs'
+import { parseEntries } from '../plugins/host-modules.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -64,6 +65,7 @@ export async function probeHostCompatibility(hostAnchor) {
   }
 
   // 1. Server-side host packages and expected exports
+  const legacy = /^0\.2\.2(?:-|$)/.test(dshVersion)
   const moduleSpecs = [
     { pkg: 'schemastery', exports: ['default'], affected: ['all Config schemas'], severity: 'DEGRADED' },
     { pkg: 'dsh-tools', exports: ['defineTool', 'ToolArgsError'], affected: ['ui-sidebar-open', 'ui-worktree-manage', 'tool-discovery', 'grep-enhanced'], severity: 'FAIL' },
@@ -72,12 +74,16 @@ export async function probeHostCompatibility(hostAnchor) {
     { pkg: 'dsh-agent', exports: ['installModelSelection'], affected: ['ui-worktree-manage (fork)'], severity: 'DEGRADED' },
     { pkg: 'dsh-agent-preset', exports: ['default'], affected: ['collaborative-preset', 'tuned-preset'], severity: 'FAIL' },
     { pkg: 'dsh-agent-preset-registry', exports: [], affected: ['collaborative-preset'], severity: 'DEGRADED' },
-    { pkg: 'cordis-plugin-include', exports: ['entryListSchema'], affected: ['collaborative-preset'], severity: 'DEGRADED' },
+    { pkg: 'cordis-plugin-include', exports: [legacy ? 'entryListSchema' : 'parseEntryYaml'], affected: ['collaborative-preset'], severity: 'DEGRADED' },
     { pkg: 'dsh-error', exports: ['HarnessError'], affected: ['approval-info'], severity: 'DEGRADED' },
     { pkg: 'dsh-typert-protocol', exports: ['TypertRemoteService', 'Remote'], affected: ['approval-info'], severity: 'DEGRADED' },
     { pkg: 'dsh-tool-ask-user', exports: ['apply'], affected: ['ask-nonblocking'], severity: 'DEGRADED' },
     { pkg: 'dsh-tool-fs-search', exports: ['apply'], affected: ['grep-enhanced'], severity: 'DEGRADED' },
-    { pkg: 'dsh-tool-executor-native', exports: [], affected: ['tool-discovery'], severity: 'DEGRADED' },
+    { pkg: legacy ? 'dsh-tool-executor-native' : 'dsh-tool-registry-native', exports: [legacy ? 'NativeToolExecutor' : 'NativeToolRegistry'], affected: ['tool-discovery'], severity: 'DEGRADED' },
+    ...(legacy ? [] : [
+      { pkg: 'dsh-session-store', exports: ['appendPluginRecord'], affected: ['tool-discovery'], severity: 'DEGRADED' },
+      { pkg: 'dsh-client-ui-session-status', exports: [], affected: ['ui-sidebar-pinned'], severity: 'DEGRADED' },
+    ]),
     { pkg: 'dsh-compaction-basic', exports: [], affected: ['compaction-effort (opt-in)'], severity: 'DEGRADED' },
   ]
 
@@ -142,9 +148,8 @@ export async function probeHostCompatibility(hostAnchor) {
     } else {
       const regDir = resolvedDirs.get('dsh-agent-preset-registry') ?? findHostPackage(hostAnchor, 'dsh-agent-preset-registry')
       const includeDir = resolvedDirs.get('cordis-plugin-include') ?? findHostPackage(hostAnchor, 'cordis-plugin-include')
-      const { load } = createRequire(join(regDir, 'package.json'))('js-yaml')
-      const { entryListSchema } = await importHostPkg(includeDir, 'cordis-plugin-include')
-      const rows = load(readFileSync(patchFile, 'utf8'), { schema: entryListSchema })
+      const include = await importHostPkg(includeDir, 'cordis-plugin-include')
+      const rows = parseEntries(readFileSync(patchFile, 'utf8'), include, regDir)
       const decl = rows.flatMap((r) => r.insert ?? [r]).find((r) => r.config?.id === 'standard')
       const ok = Array.isArray(decl?.config?.plugins) && decl.config.plugins.length > 0
       push('presets', 'standard.patch.yml', ok ? 'PASS' : 'FAIL',
@@ -207,7 +212,7 @@ export async function probeHostCompatibility(hostAnchor) {
   try {
     const wtDir = findHostPackage(hostAnchor, 'dsh-experimental-tool-worktree')
     const wtVer = readPkgJson(wtDir).version ?? 'unknown'
-    push('upstream', 'dsh-experimental-tool-worktree', 'PASS', `present (v${wtVer}); ui-worktree-manage skips duplicate create_worktree registration`)
+    push('upstream', 'dsh-experimental-tool-worktree', 'PASS', `present (v${wtVer})`)
   } catch {
     push('upstream', 'dsh-experimental-tool-worktree', 'PASS', 'not installed in host')
   }

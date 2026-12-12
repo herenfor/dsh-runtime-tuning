@@ -371,7 +371,9 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const getLocaleSource = (ctx) => ctx?.get?.('locale') || ctx?.locale || null
+    // Cordis guards direct property access for services outside the required inject list.
+    const optionalService = (ctx, key) => typeof ctx?.get === 'function' ? ctx.get(key) : ctx?.[key]
+    const getLocaleSource = ctx => optionalService(ctx, 'locale') ?? null
     const getLocaleId = (snapshot) => {
       if (typeof snapshot === 'string') return snapshot
       if (snapshot && typeof snapshot.active === 'string') return snapshot.active
@@ -1434,7 +1436,7 @@ window.__ModuleLoader__.load({
           pinStore,
           workspacesSource: ctx.workspaces?.list,
           sessionsSource: ctx.sessions?.list,
-          statusSource: ctx.get?.('uiSession')?.sessionStatus,
+          statusSource: optionalService(ctx, 'uiSession.sessionStatus') ?? optionalService(ctx, 'uiSession')?.sessionStatus,
           localeSource: getLocaleSource(ctx),
           openSession: (sessionId) => ctx.uiWorkspace?.openSession?.(sessionId),
           startSession: (workspaceId) => ctx.uiWorkspace?.startSession?.(workspaceId),

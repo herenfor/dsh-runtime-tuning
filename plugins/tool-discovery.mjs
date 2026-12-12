@@ -108,14 +108,25 @@ export function discoveryExecutor(delegate, selection, agent) {
   }
 }
 
+export function discoveryRegistry(delegate, selection) {
+  const visible = scope => selection.describe(delegate.getAll(scope))
+  return {
+    register: tool => delegate.register(tool),
+    include: registry => delegate.include(registry),
+    getAll: visible,
+    get(name, scope) { return visible(scope).find(tool => tool.name === name) },
+  }
+}
+
 export async function apply(ctx, config = {}) {
   const mode = config.mode ?? 'auto'
   if (!['auto', 'on', 'off'].includes(mode)) throw new Error('tool-discovery mode must be auto, on, or off')
   let modules
-  try { modules = await Promise.all([hostImport('dsh-tools', ctx), hostImport('dsh-tool-executor-native', ctx), hostImport('dsh-session', ctx)]) }
+  const registry = typeof ctx.tools.setRoot === 'function'
+  try { modules = await Promise.all([hostImport('dsh-tools', ctx), hostImport(registry ? 'dsh-tool-registry-native' : 'dsh-tool-executor-native', ctx), hostImport(registry ? 'dsh-session-store' : 'dsh-session', ctx)]) }
   catch (error) { record({ event: 'unsupported-host', fallback: 'full-native-tools', error: String(error).slice(0, 200) }); return }
-  const [{ defineTool, ToolArgsError }, { NativeToolExecutor }, { appendPluginRecord }] = modules
-  if (typeof defineTool !== 'function' || typeof ToolArgsError !== 'function' || typeof NativeToolExecutor !== 'function' || typeof appendPluginRecord !== 'function' || typeof ctx.tools.setExecutor !== 'function' || typeof ctx.systemPrompt.context !== 'function') {
+  const [{ defineTool, ToolArgsError }, { NativeToolExecutor, NativeToolRegistry }, { appendPluginRecord }] = modules
+  if (typeof defineTool !== 'function' || typeof ToolArgsError !== 'function' || typeof (registry ? NativeToolRegistry : NativeToolExecutor) !== 'function' || typeof appendPluginRecord !== 'function' || (!registry && typeof ctx.tools.setExecutor !== 'function') || typeof ctx.systemPrompt.context !== 'function') {
     record({ event: 'unsupported-host', fallback: 'full-native-tools' })
     return
   }
@@ -128,8 +139,9 @@ export async function apply(ctx, config = {}) {
     if ((agent.session.header.delegationDepth ?? 0) > 0) {
       // A child must not inherit an executor closure bound to its parent's admission state.
       agent.ctx.plugin({ name: 'discovery-child-native', inject: ['tools'], apply(child) {
+        if (registry) child.tools.setRoot(new NativeToolRegistry())
+        else child.tools.setExecutor(new NativeToolExecutor(child))
         if (child.tools.get('tool_search', agent)) child.tools.restrict({ deny: ['tool_search'] })
-        child.tools.setExecutor(new NativeToolExecutor(child))
       } })
       return
     }
@@ -140,8 +152,8 @@ export async function apply(ctx, config = {}) {
         const selection = new DiscoverySelection({ mode, saved: saved?.version === 1 && Array.isArray(saved.loaded) ? saved.loaded.slice(0, 1024) : [],
           persist: loaded => appendPluginRecord(agent.session, RECORD, { version: 1, loaded }),
         })
-        const delegate = new NativeToolExecutor(child)
-        child.tools.register(defineTool({
+        const delegate = registry ? new NativeToolRegistry() : new NativeToolExecutor(child)
+        const searchTool = defineTool({
           name: 'tool_search',
           description: 'Find and load additional available tools by purpose, or query "select:name,other_name". Newly loaded tools are callable in the NEXT step. Does not install tools or grant permissions.',
           parameters: { query: { type: 'string', required: true, description: 'Purpose keywords, or select: followed by exact comma-separated tool names.' }, limit: { type: 'integer', description: 'Maximum keyword matches, 1–10; default 5.' } },
@@ -151,13 +163,23 @@ export async function apply(ctx, config = {}) {
             try { return selection.search(args.query, args.limit ?? 5, exec.signal) }
             catch (error) { exec.signal.throwIfAborted(); if (error instanceof DiscoveryQueryError) throw new ToolArgsError([error.message]); throw error }
           },
-        }), { when: async ({ modelSelection, signal }) => {
+        })
+        const checkRoute = async ({ modelSelection, signal }) => {
           try {
             const info = await child.llm.resolveModelInfo(modelSelection.provider, modelSelection.model, signal)
             selection.routeSupported = info?.toolUpdate === 'addition-only' || info?.toolUpdate === 'in-history'
           } catch (error) { signal.throwIfAborted(); selection.routeSupported = false; record({ event: 'route-fallback', error: String(error).slice(0, 200) }) }
           return true
-        } })
+        }
+        if (registry) {
+          // ToolStep captures the first offer synchronously before agent/pre-step.
+          selection.routeSupported = mode === 'on'
+          child.tools.register(searchTool)
+          child.on('agent/pre-step', async (step, next) => {
+            if (step.agent === agent) await checkRoute(step)
+            return next()
+          })
+        } else child.tools.register(searchTool, { when: checkRoute })
         child.systemPrompt.section({ name: 'dsh-runtime-tuning-tool-discovery', order: child.systemPrompt.getSectionOrder('TOOL_JOBS') + 3, text: INSTRUCTION })
         child.systemPrompt.context({ name: 'tool-discovery-catalog', order: 9500, interpolate: false, text: () => selection.active ? selection.directory() : '' })
         child.on('system-prompt/assemble', async (_assembly, context, next) => {
@@ -166,7 +188,8 @@ export async function apply(ctx, config = {}) {
           return { ...result, sections: result.sections.filter(section => !SECTION_TOOLS[section.name]?.every(name => !selection.visible.has(name))) }
         })
         // Last synchronous initialization action. Earlier failures roll back without masking the inherited executor.
-        child.tools.setExecutor(discoveryExecutor(delegate, selection, agent))
+        if (registry) child.tools.setRoot(discoveryRegistry(delegate, selection))
+        else child.tools.setExecutor(discoveryExecutor(delegate, selection, agent))
         record({ event: 'installed', mode })
       },
     })

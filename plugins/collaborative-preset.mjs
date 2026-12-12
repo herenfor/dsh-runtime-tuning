@@ -1,19 +1,17 @@
 // Retain the running host's complete standard composition and declaration base URL.
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { hostDirectory, hostImport } from './host-modules.mjs?v=0.2.28'
+import { hostDirectory, hostImport, parseEntries } from './host-modules.mjs?v=0.2.28'
 import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.28'
 
 const { default: OfficialPreset } = await hostImport('dsh-agent-preset')
 const { default: z } = await hostImport('schemastery')
-const { entryListSchema } = await hostImport('cordis-plugin-include')
-const { load } = createRequire(join(hostDirectory('dsh-agent-preset-registry'), 'package.json'))('js-yaml')
+const include = await hostImport('cordis-plugin-include')
 
 export function standardComposition() {
   const file = join(hostDirectory('dsh-web-app'), 'presets/standard.patch.yml')
-  const rows = load(readFileSync(file, 'utf8'), { schema: entryListSchema })
+  const rows = parseEntries(readFileSync(file, 'utf8'), include, hostDirectory('dsh-agent-preset-registry'))
   const declaration = rows.flatMap(row => row.insert ?? [row]).find(row => row.config?.id === 'standard')
   if (!Array.isArray(declaration?.config?.plugins)) throw new Error('The host standard preset has no supported composition')
   return { plugins: declaration.config.plugins, baseUrl: pathToFileURL(file).href }

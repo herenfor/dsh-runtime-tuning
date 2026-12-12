@@ -623,7 +623,13 @@ test('L2: real DSH host Config, dsh-tools defineTool, dsh-session fork, and WebS
         c.provide('webServer', {
           register: (r) => { routes.set(`${r.kind}:${r.path}`, r.handler); return () => routes.delete(`${r.kind}:${r.path}`) },
         })
-        new connMod.HostConnectionService(c, [], {
+        if (connMod.ConnectionAuthentication) {
+          const auth = new connMod.ConnectionAuthentication(c)
+          c.inject(['connection.authentication'], owner => {
+            const connection = new connMod.HostConnectionService(owner, [])
+            auth.register({ authenticate: () => connection.browserPeer })
+          })
+        } else new connMod.HostConnectionService(c, [], {
           isAuthenticated: () => true,
           authenticateApi: () => undefined,
           authorizeConnect: () => {},
@@ -687,6 +693,7 @@ test('L2: real DSH host Config, dsh-tools defineTool, dsh-session fork, and WebS
     assert.equal(createdAgents.length, 1)
     assert.equal(createdAgents[0].meta.cwd, createRes.value.worktreePath)
     assert.equal(createdAgents[0].inheritedEventCount, 2)
+    assert.deepEqual(createdAgents[0].parentSource, { sessionId: 'session-src', endSeq: 2 })
     assert.equal(attached.length, 1)
   } finally {
     process.argv[1] = oldArgv1

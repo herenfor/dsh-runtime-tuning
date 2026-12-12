@@ -34,7 +34,11 @@ export const Config = await optionalSchema((z) => z.object({
 /** Register the read-only `/dsh-tune-worktree` authenticated prefix route on Host. */
 export function apply(ctx, config = {}) {
   if (config.enabled === false) return
-  ctx.inject(['connection', 'webServer'], (rpcCtx) => {
+  ctx.inject(['connection', 'webServer'], (owner) => {
+    if (owner.get?.('connection.authentication')) owner.inject(['connection.authentication'], register)
+    else register(owner)
+  })
+  function register(rpcCtx) {
     const getSvc = (key) => (typeof ctx.get === 'function' ? ctx.get(key) : ctx[key])
     const service = createWorktreeService({
       defaultCommitLimit: config.defaultCommitLimit ?? DEFAULT_COMMIT_LIMIT,
@@ -56,6 +60,7 @@ export function apply(ctx, config = {}) {
       const dispose = rpcCtx.webServer.register({
         kind: 'prefix',
         path: WORKTREE_RPC_CHANNEL,
+        auth: 'required',
         handler: httpHandler,
       })
       if (typeof rpcCtx.effect === 'function') {
@@ -66,5 +71,5 @@ export function apply(ctx, config = {}) {
       record({ event: 'register-failed', error: String(error).slice(0, 300) })
       throw error
     }
-  })
+  }
 }

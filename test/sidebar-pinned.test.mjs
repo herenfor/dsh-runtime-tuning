@@ -327,10 +327,12 @@ test('ships a browser client manifest and registers overlay, context menu, and d
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'))
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-context-menu'))
+  assert.ok(!manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'))
 
   const { document, localStorage } = createFakeDom()
   const React = { createElement() {}, useState(i) { return [typeof i === 'function' ? i() : i, () => {}] }, useRef(v) { return { current: v } }, useEffect() {} }
   const { registration, mod } = loadClientModule({ document, localStorage }, React, {})
+  assert.deepEqual([...mod.inject], ['slots', 'workspaces', 'sessions', 'uiWorkspace'])
   let slots = 0
   let effects = 0
   let menus = 0
@@ -348,6 +350,31 @@ test('ships a browser client manifest and registers overlay, context menu, and d
   assert.equal(slots, 1)
   assert.equal(menus, 1)
   assert.ok(effects >= 2)
+})
+
+test('pinned sidebar activates with embedded, split, or absent session status', async (t) => {
+  if (!process.env.DSH_BIN) return t.skip('DSH_BIN unavailable')
+  const { hostImport } = await import('../plugins/host-modules.mjs')
+  const { Context } = await hostImport('cordis', process.env.DSH_BIN)
+  for (const shape of ['embedded', 'split', 'absent']) {
+    const ctx = new Context()
+    try {
+      const { mod } = loadClientModule(createFakeDom(), {}, {})
+      let overlay
+      ctx.provide('slots', {
+        inject(_slot, register) { register() },
+        register(options) { overlay = options },
+      })
+      for (const key of ['workspaces', 'sessions', 'uiWorkspace']) ctx.provide(key, {})
+      const status = { getSnapshot: () => shape }
+      if (shape === 'embedded') ctx.provide('uiSession', { sessionStatus: status })
+      if (shape === 'split') ctx.provide('uiSession.sessionStatus', status)
+      await ctx.plugin(mod)
+      await ctx.fiber.await()
+      assert.ok(overlay, shape)
+      assert.equal(overlay.inject().statusSource?.getSnapshot(), shape === 'absent' ? undefined : shape)
+    } finally { await ctx.fiber.dispose() }
+  }
 })
 
 test('workspace drag repair works in flat mode and nested tree mode without native race', () => {

@@ -120,7 +120,8 @@ function resolvePtcRuntime(ctx, exec) {
 
 function isPtcRunCodeActive(ctx, exec) {
   if (!exec || exec.name !== 'run_code' || exec.parent !== undefined) return false
-  // Official PTC reserves `run_code` outside `ctx.tools`. A registered `run_code` tool is non-PTC.
+  if (exec.definition) return resolvePtcRuntime(ctx, exec) !== undefined
+  // Legacy PTC reserves `run_code` outside `ctx.tools`.
   try {
     if (ctx?.tools?.get?.('run_code', exec.agent, exec.toolSet) !== undefined) return false
   } catch {}
@@ -144,7 +145,7 @@ export function supportsApproval(ctx, exec) {
     return typeof ptcRuntime?.sandboxMode === 'string' && ptcRuntime.sandboxMode.length > 0
   }
   try {
-    const def = ctx.tools?.get?.(exec.name, exec.agent, exec.toolSet)
+    const def = exec.definition ?? ctx.tools?.get?.(exec.name, exec.agent, exec.toolSet)
     if (!def) return false
     const props = def.parameters?.properties
     return props?.justification?.type === 'string'
@@ -166,7 +167,7 @@ export function verifyOfficialToolContract(ctx, exec, phase) {
   }
   let def
   try {
-    def = ctx?.tools?.get?.(exec.name, exec.agent, exec.toolSet)
+    def = exec.definition ?? ctx?.tools?.get?.(exec.name, exec.agent, exec.toolSet)
   } catch {
     return false
   }

@@ -1,8 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DiscoverySelection, admittedView, discoveryExecutor, rankTools, fingerprint } from '../plugins/tool-discovery.mjs'
+import { DiscoverySelection, admittedView, discoveryExecutor, discoveryRegistry, rankTools, fingerprint } from '../plugins/tool-discovery.mjs'
 const tool = (name, description = '', parameters = {}) => ({ name, description, parameters })
 const catalog = [tool('read'), tool('tool_search'), tool('schedule_create', 'Create a reminder'), tool('schedule_list', 'List existing schedules'), tool('mcp_github_search', 'Search repository issues')]
+
+test('registry preserves definition identity and previously captured offers', () => {
+  const selection = new DiscoverySelection({ mode: 'on' })
+  selection.routeSupported = true
+  const scope = {}
+  const root = discoveryRegistry({ getAll: s => s === scope ? catalog : [] }, selection)
+  const captured = root.getAll(scope)
+  assert.equal(root.get('schedule_list', scope), undefined)
+  selection.search('select:schedule_list', 1)
+  assert.equal(root.get('schedule_list', scope), catalog[3])
+  assert.ok(!captured.includes(catalog[3]))
+  assert.equal(root.get('schedule_list', {}), undefined)
+})
 
 test('purpose search supports Chinese and exact names, and never guesses an unknown exact name', () => {
   assert.ok(rankTools(catalog, '安排定时任务').some(t => t.name === 'schedule_create'))
