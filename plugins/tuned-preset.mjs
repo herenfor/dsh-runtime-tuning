@@ -1,6 +1,6 @@
 // Keep the official preset lifecycle and schema; only anchor our own child module.
-import { hostImport } from './host-modules.mjs?v=0.2.28'
-import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.28'
+import { hostImport } from './host-modules.mjs?v=0.2.29'
+import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.29'
 
 const { default: OfficialPreset } = await hostImport('dsh-agent-preset')
 const legacy = Boolean((await hostImport('dsh-session')).SessionStore)

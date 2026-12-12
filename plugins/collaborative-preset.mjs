@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { hostDirectory, hostImport, parseEntries } from './host-modules.mjs?v=0.2.28'
-import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.28'
+import { hostDirectory, hostImport, parseEntries } from './host-modules.mjs?v=0.2.29'
+import { resolvePresetConfig } from './tool-use-prompt.mjs?v=0.2.29'
 
 const { default: OfficialPreset } = await hostImport('dsh-agent-preset')
 const { default: z } = await hostImport('schemastery')

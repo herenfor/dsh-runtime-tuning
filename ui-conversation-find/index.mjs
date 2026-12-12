@@ -1,4 +1,4 @@
-import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.28'
+import { optionalSchema } from '../plugins/host-modules.mjs?v=0.2.29'
 
 export const name = 'dsh-runtime-tuning-conversation-find'
 
