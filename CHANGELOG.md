@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.2.29 · 2026-12-13
+
+- **兼容 DeepSeek Harness `0.3.0-rc.1`，保留 `0.2.2-rc.5` 回退路径**：
+  - [plugins/host-modules.mjs](plugins/host-modules.mjs) 新增 `parseEntries()`，同时支持旧版 `parseEntryYaml` 与新版 `entryListSchema` + `js-yaml`，Cordis 行解析不再依赖单一导出；
+  - [plugins/tool-discovery.mjs](plugins/tool-discovery.mjs) 在 `0.3.0-rc.1` 下改用 `ctx.tools.setRoot` + `NativeToolRegistry`（`dsh-tool-registry-native` / `dsh-session-store`），旧版自动回退到 `setExecutor` + `NativeToolExecutor`；
+  - [cordis.patch.yml](cordis.patch.yml) 的调优预设对齐 `0.3.0-rc.1` 的 standard：`tool-office` → `tool-document`、新增 `tool-cordis`、移除 `tool-fs` 的 `applyPatch: false`；
+  - [plugins/tuned-preset.mjs](plugins/tuned-preset.mjs) / [plugins/collaborative-preset.mjs](plugins/collaborative-preset.mjs) 的 `hostPlugins()` 把新行映射回旧包名（`tool-document` → `tool-office`，过滤旧版不存在的 `tool-cordis`），沿用旧 profile 的预设不会因改名失效。
+- **审批契约、worktree 与 UI 适配**：[plugins/approval-contract.mjs](plugins/approval-contract.mjs) 补充 `document_render` / `document_convert` / `document_recalculate`、`enter_worktree`、`exit_worktree`；`ui-worktree`、`ui-worktree-manage`、`ui-sidebar-pinned` 适配新契约；[plugins/worktree-manage-core.mjs](plugins/worktree-manage-core.mjs) 兼容 `session.id` 两种形态与 `workingDirectory` 结构变化，RPC 在 `connection.authentication` 下正确注册。
+- **测试**：`conversation-find`、`compaction-effort`、`sidebar-pinned`、`tool-discovery`、`tuned-preset`、`worktree*` 等用例适配新宿主；`conversation-find` 通过 `DSH_BIN` 解析宿主入口。
+- 统一内部 ESM 热更新缓存后缀与子包版本至 `0.2.29`。
+- 验证：本机 DSH `0.3.0-rc.1`（Node.js `24.23.0`）`246` 项测试（`238` 通过、`8` 跳过、`0` 失败）、`35/35` `check:compat` 全通（`0` DEGRADED / `0` FAIL）、`66` 文件离线打包安装与预设解析通过；npm `@herenfor/dsh-tune@0.2.29` 与本次提交打包 `integrity` 一致。
+
 ## 0.2.28 · 2026-12-02
 
 - **修复 Windows 下 Worktree 管理路径边界与剪枝匹配问题**（由新增 `windows-latest` CI 矩阵捕获）：

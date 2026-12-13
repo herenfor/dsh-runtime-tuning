@@ -88,14 +88,14 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 本次更新
 
-**`0.2.28` · 全量可视化配置、宿主故障隔离探针与 Windows Worktree 路径修复**
+**`0.2.29` · 兼容 DeepSeek Harness `0.3.0-rc.1`**
 
-- **全量模块可视化配置**：为剩余全部 13 个子插件补齐带中英说明的 `schemastery` `Config`，可在 DSH 设置页直接开关与调参；同时在无宿主或 `schemastery` 变化时安全回退。
-- **面向 DSH `0.2.3` 的故障隔离与只读探针**：消除全部 UI 入口的致命顶层宿主导入崩溃，补齐 `ui-chat` 只读目录/降级保护、`ui-worktree-manage` 同名工具避让与 `ui-sidebar-pinned` 动态视图键发现；新增 `npm run check:compat` 一键检查 33 项宿主契约。
-- **Windows 路径边界修复与全平台 CI**：修复 Windows 下 Worktree 创建 `.git` 目录防护漏检以及已删除 worktree 的 `remove` / `prune` 路径匹配问题；运行日志增加 2 MiB `.1` 轮转、测试自动隔离临时 `DSH_HOME`、GitHub Actions 跑通 `ubuntu-latest` + `windows-latest`（Node 22/24）4/4 矩阵，并新增 `npm run bump` 一键同步版本号与 `?v=` 热更新后缀。
-- **沿用近版本能力（`0.2.22`–`0.2.26`）**：左侧栏项目/会话混合置顶区与 Windows / WSL 工作区拖拽修复、右侧栏按 session 记忆页签、在线热更新缓存隔离及外部启动器兼容。
+- **双形态宿主适配**：`host-modules` 同时接受旧版 `parseEntryYaml` 与新版 `entryListSchema` + `js-yaml`；`tool-discovery` 在 `0.3.0-rc.1` 下走 `ctx.tools.setRoot` + `NativeToolRegistry`，旧宿主自动回退到 `setExecutor` + `NativeToolExecutor`。
+- **预设与补丁行迁移**：调优预设对齐 `0.3.0-rc.1` 的 standard（`tool-office` → `tool-document`、新增 `tool-cordis`）；`hostPlugins()` 在旧宿主上自动映射回旧包名，沿用旧 profile 的预设无需重建。
+- **审批契约、worktree 与 UI 适配**：内置工具白名单补齐 `document_*` 与 `enter_worktree` / `exit_worktree`；worktree RPC 在 `connection.authentication` 下注册，并兼容两种 session id 形态。
+- **验证**：本机 DSH `0.3.0-rc.1`（Node.js `24.23.0`）`246` 项测试（`238` 通过、`8` 跳过、`0` 失败）、`35/35` `check:compat` 全通、`66` 文件离线打包安装与预设解析校验通过。
 
-[完整更新记录（含 0.2.27 及更早版本） →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/CHANGELOG.md) · [Worktree 设计说明 →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/worktree-design.md)
+[完整更新记录（含 0.2.28 及更早版本） →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/CHANGELOG.md) · [Worktree 设计说明 →](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/worktree-design.md)
 
 ## 可选：开启调优预设
 
@@ -110,10 +110,11 @@ dsh plugin --profile web add @herenfor/dsh-tune
 
 ## 已测版本
 
-**当前版本：`@herenfor/dsh-tune@0.2.28`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
+**当前版本：`@herenfor/dsh-tune@0.2.29`。** npm 徽章显示 registry 当前已发布版本；安装前可在 [npm 版本页](https://www.npmjs.com/package/@herenfor/dsh-tune?activeTab=versions)核对。
 
 | 验证项目 | DSH 版本 | 环境与已验证范围 |
 | --- | --- | --- |
+| 兼容 DSH `0.3.0-rc.1`（双形态工具注册表、预设回退与审批契约）（`0.2.29`） | **0.3.0-rc.1** | Linux / WSL（Node.js **24.23.0**）；`246` 项测试（`238` 通过、`8` 跳过、`0` 失败）、`35/35` `check:compat` 全通（`0` DEGRADED / `0` FAIL）、`66` 文件离线打包安装与预设解析校验 |
 | 配置 Schema、故障隔离、兼容性探针与 Windows 路径修复（`0.2.27` – `0.2.28`） | **0.2.2-rc.5** | Linux / WSL（Node.js **22.23.4**）+ GitHub Actions `ubuntu-latest` / `windows-latest`（Node **22** / **24**）；全量 17 模块真实宿主 `Config` Schema、故障降级、`sidebar-pinned` 一致性、Windows Worktree `.git` 防护与 prunable 路径匹配、日志轮转与隔离、`33/33` `check:compat` 及离线打包校验 |
 | 侧边栏置顶与工作区拖拽修复（`0.2.26`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；纯状态/路径命名空间/拖拽锚点、`HoverCard` 包装穿透、`MutationObserver` 静默与零帧 CSS 隐藏单测、离线打包宿主加载校验，以及本机 `desktop-wsl` 实机交互验证 |
 | 在线热更新 / 默认配置 / 启动器兼容（`0.2.22` – `0.2.25`） | **0.2.2-rc.5** | Linux / WSL，Node.js **22.23.4**；`0.2.21` 缓存模拟同目录带参热更新回归、`compaction-effort` 默认不开启与按需开启切换、外部启动器 `profileContext.installAnchor` / `dir` / wrapper hop / 无 `./package.json` 导出单测、`approval-info.apply` 回归及离线打包安装校验 |
@@ -126,9 +127,9 @@ dsh plugin --profile web add @herenfor/dsh-tune
 | 历史真实 Web 会话 | **0.2.2-rc.1、0.2.2-rc.2** | Windows / WSL，Node.js **22.23.4**；历史 Web 功能、调优预设和显示设置验证 |
 
 
-**自动检查：244 项，237 通过、7 跳过、0 失败**（跳过项为本机未保留的旧版 `rc.2` / `rc.3` 宿主路径或缺少对应环境条目；另通过 33/33 宿主兼容性探针与包内 66 文件离线安装、预设解析和版本号一致性校验）。
+**自动检查：246 项，238 通过、8 跳过、0 失败**（跳过项为本机未保留的旧版 `rc.2` / `rc.3` 宿主路径或缺少对应环境条目；另通过 35/35 宿主兼容性探针与包内 66 文件离线安装、预设解析和版本号一致性校验）。
 
-安装版本范围：**`>=0.2.2-rc.1 <0.3.0-0`**。测试使用交互式 Web profile，浏览器为 Chromium；审批中的 CUA 由测试桩提供，压缩实验通过官方模块与真实模型服务运行。
+安装版本范围：**`>=0.2.2-rc.1 <0.4.0-0`**。测试使用交互式 Web profile，浏览器为 Chromium；审批中的 CUA 由测试桩提供，压缩实验通过官方模块与真实模型服务运行。
 
 [审批与表格详细范围](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/visual-verification.md) · [压缩实验详细范围](https://github.com/herenfor/dsh-runtime-tuning/blob/main/docs/compaction-cache.md)
 
